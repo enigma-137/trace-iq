@@ -169,6 +169,5 @@ Users then install with `go get github.com/enigma-137/trace-iq/sdks/go@v0.1.0`.
   tell users to add `sdks/swift` as a local package.
 - **Kotlin:** the release workflow is ready, but the Maven Central setup above hasn't been done, so
   nothing is published yet. The docs tell users to `gradle publishToMavenLocal` from a clone.
-- **npm, crates.io and pub.dev** are published by hand (above).
-- **Go:** published by a manual subdirectory tag (above). Do not tag until the PR is merged and the API supports Go stacks.
 - **crates.io and pub.dev** are published by hand (above).
+- **Go:** published by a manual subdirectory tag (above). Do not tag until the PR is merged and the API supports Go stacks.

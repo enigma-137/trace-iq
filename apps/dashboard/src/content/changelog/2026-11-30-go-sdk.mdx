@@ -1,0 +1,19 @@
+export const entry = {
+  title: 'Official Go SDK',
+  date: '2026-11-30',
+  areas: ['SDKs', 'Errors']
+}
+
+Go services can now send events and errors to TraceIQ with an official SDK. It uses only the Go standard library.
+
+```bash
+go get github.com/enigma-137/trace-iq/sdks/go@v0.1.0
+```
+
+- `Capture`, `Identify` and `CaptureError` never wait on the network. Events are batched in the background with retries, and `Shutdown` sends whatever is left before your service exits.
+- Every call takes a `context.Context`, so it fits straight into `net/http` handlers.
+- Go errors and panics show up in Error tracking with their stack, grouped by the function and file they came from. Frames from the Go standard library and your dependencies are marked as library code.
+
+Thanks to [@codetesla51](https://github.com/codetesla51) for building it.
+
+[Read the docs →](/docs?page=go)

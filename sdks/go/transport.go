@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// maxRequestBytes keeps each request under the API's 1 MB JSON body limit, with
+// room for the envelope. A variable so tests can lower it.
+var maxRequestBytes = 900 << 10
+
 const (
 	maxBatchSize     = 500
 	maxResponseBytes = 64 << 10
@@ -40,22 +44,37 @@ func (c *Client) sendBatch(ctx context.Context, batch []json.RawMessage) error {
 		return nil
 	}
 	var firstErr error
-	for start := 0; start < len(batch); start += maxBatchSize {
+	for _, chunk := range splitBatch(batch, maxBatchSize, maxRequestBytes) {
 		if err := ctx.Err(); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			break
 		}
-		end := start + maxBatchSize
-		if end > len(batch) {
-			end = len(batch)
-		}
-		if err := c.sendChunk(ctx, batch[start:end]); err != nil && firstErr == nil {
+		if err := c.sendChunk(ctx, chunk); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
 	return firstErr
+}
+
+// splitBatch cuts a batch into requests of at most maxEvents events and about
+// maxBytes of encoded events. A single event larger than maxBytes goes alone.
+func splitBatch(batch []json.RawMessage, maxEvents, maxBytes int) [][]json.RawMessage {
+	var chunks [][]json.RawMessage
+	start, size := 0, 0
+	for i, raw := range batch {
+		n := len(raw) + 1 // the comma between events
+		if i > start && (i-start >= maxEvents || size+n > maxBytes) {
+			chunks = append(chunks, batch[start:i])
+			start, size = i, 0
+		}
+		size += n
+	}
+	if start < len(batch) {
+		chunks = append(chunks, batch[start:])
+	}
+	return chunks
 }
 
 func (c *Client) sendChunk(ctx context.Context, batch []json.RawMessage) error {
@@ -81,6 +100,18 @@ func (c *Client) sendChunk(ctx context.Context, batch []json.RawMessage) error {
 		case status >= 200 && status < 300:
 			c.reportRejected(responseBody)
 			return nil
+		case status == http.StatusRequestEntityTooLarge:
+			// The server's limit is lower than ours: send each half on its own
+			// instead of dropping every event in the request.
+			if len(batch) > 1 {
+				half := len(batch) / 2
+				firstErr := c.sendChunk(ctx, batch[:half])
+				if err := c.sendChunk(ctx, batch[half:]); err != nil && firstErr == nil {
+					firstErr = err
+				}
+				return firstErr
+			}
+			return fmt.Errorf("%w: event is larger than the API accepts (413)", ErrRejected)
 		case status == http.StatusTooManyRequests || status >= 500:
 			if attempt == attempts {
 				return fmt.Errorf("traceiq: batch failed with %d: %s", status, responseSnippet(responseBody))

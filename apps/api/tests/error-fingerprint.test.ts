@@ -79,6 +79,33 @@ github.com/acme/app.main
     ]);
   });
 
+  it('marks the Go standard library as not in-app whatever GOROOT is', () => {
+    for (const goroot of ['/usr/local/go', '/usr/local/go1.24.7', '/usr/lib/go-1.22', '/opt/homebrew/Cellar/go/1.22.0/libexec', 'C:/Program Files/Go']) {
+      const frames = parseStack(`main.handler
+\t/srv/app/main.go:20
+net/http.HandlerFunc.ServeHTTP
+\t${goroot}/src/net/http/server.go:2294
+runtime/debug.Stack
+\t${goroot}/src/runtime/debug/stack.go:26
+github.com/acme/lib.(*Pool).Get
+\t/home/u/go/pkg/mod/github.com/acme/lib@v1.2.3/pool.go:10`);
+      expect(frames.map((frame) => [frame.fn, frame.inApp])).toEqual([
+        ['main.handler', true],
+        ['net/http.HandlerFunc.ServeHTTP', false],
+        ['runtime/debug.Stack', false],
+        ['github.com/acme/lib.(*Pool).Get', false]
+      ]);
+    }
+  });
+
+  it('does not read a Python traceback ending in host:port as Go', () => {
+    const frames = parseStack(`Traceback (most recent call last):
+  File "/app/db.py", line 8, in connect
+    self.sock.connect(addr)
+ConnectionError: cannot reach db.internal:5432`);
+    expect(frames).toEqual([{ fn: 'connect', file: '/app/db.py', inApp: true }]);
+  });
+
   it('does not treat an email address in a message as a frame', () => {
     expect(parseStack('Error: invite for user@example.com failed')).toEqual([]);
   });
@@ -148,6 +175,19 @@ describe('computeExceptionFingerprint', () => {
     const c = computeExceptionFingerprint({ type: 'Error', message: 'boom', stack: stack('main.refund', 42) });
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+
+  it('keeps Go fingerprints stable across Go versions and install paths', () => {
+    const stack = (goroot: string) => `main.handler
+\t/srv/app/main.go:20
+net/http.HandlerFunc.ServeHTTP
+\t${goroot}/src/net/http/server.go:2294
+net/http.(*conn).serve
+\t${goroot}/src/net/http/server.go:2102`;
+    const fingerprints = ['/usr/local/go', '/usr/local/go1.24.7', '/usr/local/go1.24.8', '/usr/lib/go-1.22'].map((goroot) =>
+      computeExceptionFingerprint({ type: 'Error', message: 'handler failed', stack: stack(goroot) })
+    );
+    expect(new Set(fingerprints).size).toBe(1);
   });
 
   it('falls back to type + normalized message without a stack', () => {

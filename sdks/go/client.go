@@ -432,6 +432,10 @@ func (c *Client) run() {
 		case req := <-c.flushCh:
 			batch = append(batch, c.drainQueue()...)
 			err := c.sendBatch(req.ctx, batch)
+			if err != nil && req.ctx.Err() != nil {
+				// The events Flush took are not requeued; make the loss visible.
+				c.reportError(fmt.Errorf("traceiq: flush cancelled before all %d events were sent: %w", len(batch), err))
+			}
 			batch = batch[:0]
 			req.done <- err
 		case <-c.stopCh:
