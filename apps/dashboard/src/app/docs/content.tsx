@@ -1852,6 +1852,7 @@ await traceiq.surveys.submitResponse(survey.id, [
             ['Uptime bars', 'One bar per UTC day: green when every run passed, orange at 95% or more, red below that, grey with no runs.'],
             ['Incidents', 'Report an incident with an impact (minor, major, critical) and the affected components, then post updates as it moves through Investigating, Identified, Monitoring and Resolved. An open incident lowers the status of the components it affects.'],
             ['Maintenance', 'Schedule a window with a start and end. It shows as upcoming, switches to In progress at the start time and to Completed at the end, on its own.'],
+            ['Email updates', 'Visitors can click Get updates on the page and confirm their address from an email. When you report an incident, schedule maintenance or post an update, subscribers get an email; untick Email subscribers before posting to skip it. Every email has a one-click unsubscribe link, and the page settings show how many people are subscribed.'],
             ['Privacy', 'The public page shows only the names, descriptions and messages you write, plus uptime. Monitor names, URLs, errors, screenshots and network logs never appear.']
           ]}
         />
