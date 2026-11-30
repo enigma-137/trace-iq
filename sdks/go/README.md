@@ -103,7 +103,12 @@ if err := chargeCard(ctx); err != nil {
 
 The SDK sends `type`, `message`, `stack`, and `handled`. The stack is captured from
 the caller with `runtime.Callers`, so it does not include TraceIQ's own frames. Go
-stacks are parsed by the TraceIQ API and grouped by function and file.
+stacks are parsed by the TraceIQ API and grouped by function and file. Go standard
+library and module-cache frames are not counted as your code.
+
+Build with `go build -trimpath` so file paths in stacks don't include the build
+machine's directory. Without it, the same error built on two different machines
+(for example two CI runners) can be grouped as two issues.
 
 ## net/http example
 
@@ -190,7 +195,10 @@ server has stopped.
 ## Delivery behavior
 
 - Flush at 20 events or every 10 seconds, whichever comes first.
-- Requests are split at the API's 500-event batch limit.
+- Requests are split at the API's limits: at most 500 events and about 900 KB per
+  request. If the API still answers `413`, the request is split in half and each
+  half is sent on its own; a single event larger than the limit is dropped and
+  reported.
 - 429 and 5xx responses retry with exponential backoff and jitter. `Retry-After`
   is honored.
 - Other 4xx responses are not retried. They are passed to `OnError`.
@@ -205,7 +213,9 @@ server has stopped.
 - `Shutdown` stops new captures and flushes what is already queued. It is safe to
   call more than once.
 - `Flush` and `Shutdown` respect the context deadline. The worker may still finish
-  an in-flight request after the caller stops waiting.
+  an in-flight request after the caller stops waiting. If `Flush`'s context is
+  cancelled before everything is sent, the unsent events are not requeued; this is
+  reported through `OnError` as well as returned.
 - Keep the write key in an environment variable. It is never logged by the SDK.
 - `Capture` serializes the event immediately, so mutating a properties map after
   the call cannot race with delivery.

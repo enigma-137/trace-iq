@@ -19,7 +19,7 @@ export interface StackFrame {
 const PYTHON_FRAME = /^\s*File "([^"]+)", line \d+, in (.+?)\s*$/;
 // Go:      main.checkout(...)
 //              /app/checkout.go:42 +0x1d
-const GO_LOCATION = /^(.+?):(\d+)(?:\s+\+0x[0-9a-f]+.*)?$/;
+const GO_LOCATION = /^(.+?\.(?:go|s)):(\d+)(?:\s+\+0x[0-9a-f]+.*)?$/;
 const GO_FUNCTION = /^([^\s]+)\(.*\)\s*$/;
 // The TraceIQ Go SDK keeps function and location on separate lines with no args.
 const GO_BARE_FUNCTION = /^([^\s]+)\s*$/;
@@ -105,13 +105,21 @@ export function parseStack(stack: string): StackFrame[] {
   return frames.length > 0 ? frames : pythonFrames.reverse();
 }
 
+/** Go standard library: an import path whose first element has no dot (net/http, runtime/debug), except package main. */
+function isGoStdlib(fn: string, file: string): boolean {
+  if (!/\.(?:go|s)$/.test(file)) return false;
+  const pkg = fn.replace(/\.\(?\*?[A-Za-z_][^/]*$/, '');
+  const first = pkg.split('/')[0];
+  return pkg !== 'main' && !first.includes('.');
+}
+
 function toFrame(fn: string, location: string): StackFrame {
   const file = location.trim().replace(LINE_COLUMN, '');
   const normalizedFile = normalizeFile(file);
   return {
     fn: normalizeFunction(fn),
     file: normalizedFile,
-    inApp: isInApp(normalizedFile, file)
+    inApp: isInApp(normalizedFile, file) && !isGoStdlib(fn.trim(), normalizedFile)
   };
 }
 
@@ -143,8 +151,8 @@ function isInApp(normalizedFile: string, rawFile: string): boolean {
   if (/^node:|^internal\/|<anonymous>|^native$/.test(rawFile.trim())) return false;
   if (/^(chrome|moz|safari(-web)?)-extension:/.test(rawFile.trim())) return false;
   if (/site-packages\/|dist-packages\/|\/lib\/python\d/.test(normalizedFile)) return false;
-  // Go standard library and downloaded modules are not the app's code.
-  if (/\/go\/src\/|\/pkg\/mod\//.test(normalizedFile)) return false;
+  // Downloaded Go modules are not the app's code.
+  if (/\/pkg\/mod\//.test(normalizedFile)) return false;
   return true;
 }
 
