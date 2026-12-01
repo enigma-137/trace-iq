@@ -118,6 +118,23 @@
   border: 1px solid var(--line);
   font: 500 0.88em/1.4 var(--mono);
 }
+/* Code blocks: a dark panel with light text. The inline-code box above must not apply inside. */
+.content .body pre {
+  margin: 16px 0;
+  padding: 16px 18px;
+  overflow-x: auto;
+  background: #101715;
+  color: #e7efe9;
+  border-radius: 6px;
+}
+.content .body pre code {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: 500 14px/1.6 var(--mono);
+  white-space: pre;
+}
 
 @media (max-width: 760px) {
   .intro {
