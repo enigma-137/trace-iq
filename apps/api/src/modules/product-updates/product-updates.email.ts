@@ -67,7 +67,17 @@ export function unsubscribeHeaders(secret: string, email: string): Record<string
 }
 
 export function digestSubject(period: string): string {
-  return `What's new in TraceIQ: ${monthName(period)}`;
+  const since = sinceDate(period);
+  return since ? `What's new in TraceIQ since ${dayName(since)}` : `What's new in TraceIQ: ${monthName(period)}`;
+}
+
+/** 'since-2026-11-19' → '2026-11-19': a digest of everything since the email sent that day. */
+export function sinceDate(period: string): string | null {
+  return /^since-(\d{4}-\d{2}-\d{2})$/.exec(period)?.[1] ?? null;
+}
+
+function dayName(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 }
 
 export function monthName(period: string): string {
@@ -82,6 +92,10 @@ const UNSUBSCRIBE_PLACEHOLDER = '%%UNSUBSCRIBE_URL%%';
  */
 export function buildDigestEmail(period: string, entries: DigestEntry[]): string {
   const base = dashboardBaseUrl();
+  const since = sinceDate(period);
+  // Fixed text and formatted dates only (the period is validated), so no escaping needed.
+  const heading = since ? `What's new since ${dayName(since)}` : `What's new in ${monthName(period)}`;
+  const intro = since ? "Here's what we've shipped since our last update." : "Here's what we shipped this month.";
   const cards = entries
     .map(
       (entry) => `
@@ -97,8 +111,8 @@ export function buildDigestEmail(period: string, entries: DigestEntry[]): string
     <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#101715;">
       <div style="padding:20px 0 16px;">
         <div style="font-size:13px;color:#64706e;">TraceIQ · changelog</div>
-        <div style="font-size:24px;font-weight:750;letter-spacing:-0.02em;margin-top:4px;">What's new in ${escapeHtml(monthName(period))}</div>
-        <p style="font-size:15px;line-height:1.5;color:#334155;margin:10px 0 0;">Here's what we shipped this month.</p>
+        <div style="font-size:24px;font-weight:750;letter-spacing:-0.02em;margin-top:4px;">${heading}</div>
+        <p style="font-size:15px;line-height:1.5;color:#334155;margin:10px 0 0;">${intro}</p>
       </div>
       ${cards}
       <p style="margin:24px 0 0;">

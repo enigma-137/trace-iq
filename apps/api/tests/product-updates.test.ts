@@ -80,6 +80,14 @@ describe('digest email', () => {
     expect(personal).not.toContain('%%UNSUBSCRIBE_URL%%');
   });
 
+  it('names the date of the last email for a "since" digest', () => {
+    expect(digestSubject('since-2026-11-19')).toBe("What's new in TraceIQ since November 19");
+    const html = buildDigestEmail('since-2026-11-19', [entry()]);
+    expect(html).toContain("What's new since November 19");
+    expect(html).toContain("Here's what we've shipped since our last update.");
+    expect(html).not.toContain('this month');
+  });
+
   it('sends as "TraceIQ", not as the alerts sender', () => {
     process.env.RESEND_FROM = 'TraceIQ Alerts <alerts@traceiq.run>';
     expect(productUpdatesFrom()).toBe('TraceIQ <alerts@traceiq.run>');
@@ -190,6 +198,25 @@ describe('ProductUpdatesService', () => {
     const { service } = setup();
     await expect(service.status('2026-13')).rejects.toThrow(BadRequestException);
     expect(() => service.preview('Nov 2026', [entry()])).toThrow(BadRequestException);
+    expect(() => service.preview('since-2026-13-01', [entry()])).toThrow(BadRequestException);
+    expect(() => service.preview('since-yesterday', [entry()])).toThrow(BadRequestException);
+    expect(service.preview('since-2026-11-19', [entry()]).subject).toBe("What's new in TraceIQ since November 19");
+  });
+
+  it('records which entries a send included, so the next one can pick up the rest', async () => {
+    const { db, service } = setup();
+    await service.startSend('since-2026-11-19', [entry(), entry({ url: 'https://traceiq.run/changelog#2026-11-30-go-sdk' })], 'admin@traceiq.run');
+    const insert = db.queryCalls('INSERT INTO changelog_digest_sends')[0];
+    expect(insert.values[0]).toBe('since-2026-11-19');
+    expect(insert.values[4]).toEqual(['2026-11-15-linear-and-github', '2026-11-30-go-sdk']);
+  });
+
+  it('lists past sends with their entries, newest first', async () => {
+    const { db, service } = setup();
+    const [send] = await service.history();
+    expect(db.queryCalls('ORDER BY started_at DESC')).toHaveLength(1);
+    expect(send.period).toBe('2026-11');
+    expect(send.entrySlugs).toEqual([]);
   });
 
   it('marks the send failed when every batch fails', async () => {

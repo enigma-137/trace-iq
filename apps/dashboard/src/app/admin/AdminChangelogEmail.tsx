@@ -13,6 +13,7 @@ interface Entry {
 
 /** Mirrors DigestSend in apps/api/src/modules/product-updates/product-updates.service.ts. */
 interface DigestSend {
+  period: string;
   status: 'sending' | 'sent' | 'failed';
   recipientCount: number;
   sentCount: number;
@@ -21,6 +22,7 @@ interface DigestSend {
   sentBy: string;
   startedAt: string;
   finishedAt: string | null;
+  entrySlugs?: string[];
 }
 
 interface DigestStatus {
@@ -37,6 +39,21 @@ const people = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'pe
 const monthLabel = (period: string) =>
   new Date(`${period}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
+const dayLabel = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/**
+ * Entries no email has included yet, counted from the oldest entry of the latest send (or the
+ * start of its month), so a send made mid-month doesn't strand what was published after it.
+ */
+export function unsentEntries<T extends { slug: string; date: string }>(entries: T[], sends: DigestSend[]): T[] {
+  const latest = sends[0];
+  if (!latest) return [];
+  const sent = new Set(sends.flatMap((item) => item.entrySlugs ?? []));
+  const latestDates = entries.filter((entry) => (latest.entrySlugs ?? []).includes(entry.slug)).map((entry) => entry.date).sort();
+  const from = latestDates[0] ?? `${latest.startedAt.slice(0, 7)}-01`;
+  return entries.filter((entry) => entry.date >= from && !sent.has(entry.slug));
+}
+
 const cardClass =
   'rounded-md border border-neutral-200 bg-white p-5 shadow-sm dark:border-slate-800/90 dark:bg-slate-900/80 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]';
 const buttonClass =
@@ -48,6 +65,7 @@ const buttonClass =
  */
 export function AdminChangelogEmailSection() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [sends, setSends] = useState<DigestSend[] | null>(null);
   const [period, setPeriod] = useState<string | null>(null);
   const [status, setStatus] = useState<DigestStatus | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -56,24 +74,32 @@ export function AdminChangelogEmailSection() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    fetch('/changelog/entries.json')
-      .then((response) => response.json())
-      .then((data: { entries: Entry[] }) => {
+    Promise.all([
+      fetch('/changelog/entries.json').then((response) => response.json() as Promise<{ entries: Entry[] }>),
+      clientFetch<{ sends: DigestSend[] }>('/v1/admin/changelog-digest/history')
+    ])
+      .then(([data, history]) => {
+        const list = history.data?.sends ?? [];
         setEntries(data.entries);
-        setPeriod(data.entries[0]?.date.slice(0, 7) ?? null);
+        setSends(list);
+        const unsent = unsentEntries(data.entries, list);
+        setPeriod(unsent.length > 0 ? `since-${list[0].startedAt.slice(0, 10)}` : (data.entries[0]?.date.slice(0, 7) ?? null));
       })
       .catch(() => setMessage({ tone: 'error', text: 'Couldn’t load the changelog entries.' }));
   }, []);
 
   const months = useMemo(() => [...new Set((entries ?? []).map((entry) => entry.date.slice(0, 7)))], [entries]);
+  const unsent = useMemo(() => unsentEntries(entries ?? [], sends ?? []), [entries, sends]);
+  const sinceKey = sends?.[0] && unsent.length > 0 ? `since-${sends[0].startedAt.slice(0, 10)}` : null;
+  const periodLabel = (value: string) => (value.startsWith('since-') ? 'this update' : monthLabel(value));
 
   const payload = useMemo(() => {
-    const list = (entries ?? []).filter((entry) => entry.date.startsWith(`${period}-`));
+    const list = period?.startsWith('since-') ? unsent : (entries ?? []).filter((entry) => entry.date.startsWith(`${period}-`));
     return {
       period,
       entries: list.map(({ slug, title, date, areas, html }) => ({ title, date, areas, html, url: `${SITE_URL}/changelog#${slug}` }))
     };
-  }, [entries, period]);
+  }, [entries, period, unsent]);
 
   const loadStatus = useCallback(async () => {
     if (!period) return;
@@ -136,18 +162,23 @@ export function AdminChangelogEmailSection() {
     <section className="mb-5">
       <div className="mb-2.5 flex items-baseline justify-between gap-3 px-0.5">
         <h2 className="text-sm font-semibold tracking-tight text-neutral-900 dark:text-white">Changelog email</h2>
-        <p className="text-xs text-neutral-400 dark:text-slate-500">Monthly digest of /changelog, to every account that hasn’t opted out</p>
+        <p className="text-xs text-neutral-400 dark:text-slate-500">Digest of /changelog, to every account that hasn’t opted out</p>
       </div>
       <div className={`${cardClass} grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]`}>
         <div className="grid content-start gap-4">
           <label className="grid gap-1.5 text-sm font-medium text-neutral-700 dark:text-slate-300">
-            Month
+            Entries
             <select
               className="rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
               value={period ?? ''}
               onChange={(event) => setPeriod(event.target.value)}
               disabled={!entries}
             >
+              {sinceKey ? (
+                <option value={sinceKey}>
+                  Since the last email ({dayLabel(sinceKey.slice(6))}) · {unsent.length} {unsent.length === 1 ? 'entry' : 'entries'}
+                </option>
+              ) : null}
               {months.map((month) => (
                 <option key={month} value={month}>
                   {monthLabel(month)} · {(entries ?? []).filter((entry) => entry.date.startsWith(`${month}-`)).length} entries
@@ -228,7 +259,7 @@ export function AdminChangelogEmailSection() {
           </div>
           {confirming ? (
             <p className="text-xs text-neutral-500 dark:text-slate-400">
-              This emails everyone listed above once. It can&rsquo;t be undone, and {period ? monthLabel(period) : 'this month'} can&rsquo;t be sent again.
+              This emails everyone listed above once. It can&rsquo;t be undone, and {period ? periodLabel(period) : 'this digest'} can&rsquo;t be sent again.
             </p>
           ) : null}
           {message ? (
