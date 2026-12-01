@@ -54,6 +54,13 @@ export class AdminChangelogDigestController {
     private readonly productUpdates: ProductUpdatesService
   ) {}
 
+  /** Every send so far, with the entries each one included. */
+  @Get('history')
+  async history(@Headers('authorization') authorization?: string) {
+    await this.admin(authorization);
+    return { sends: await this.productUpdates.history() };
+  }
+
   /** Who would get the digest for a month, and whether it has gone out. */
   @Get()
   async status(@Query('period') period: string, @Headers('authorization') authorization?: string) {

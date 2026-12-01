@@ -25,6 +25,8 @@ export interface DigestSend {
   sentBy: string;
   startedAt: string;
   finishedAt: string | null;
+  /** Changelog entries the email included. */
+  entrySlugs: string[];
 }
 
 const BATCH_SIZE = 100;
@@ -100,6 +102,12 @@ export class ProductUpdatesService {
     return result.rows.map((row) => row.email).filter(isValidEmail);
   }
 
+  /** Every send, newest first, so the console can work out what hasn't been emailed yet. */
+  async history(): Promise<DigestSend[]> {
+    const result = await this.database.query<Record<string, unknown>>(`SELECT * FROM changelog_digest_sends ORDER BY started_at DESC LIMIT 50`);
+    return result.rows.map(toSend);
+  }
+
   async status(period: string): Promise<{ period: string; subject: string; recipientCount: number; send: DigestSend | null }> {
     assertPeriod(period);
     const [recipients, send] = await Promise.all([this.recipients(), this.findSend(period)]);
@@ -140,14 +148,14 @@ export class ProductUpdatesService {
     const subject = digestSubject(period);
     const claim = await this.database.query(
       `
-        INSERT INTO changelog_digest_sends (period, subject, recipient_count, sent_by)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO changelog_digest_sends (period, subject, recipient_count, sent_by, entry_slugs)
+        VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (period) DO NOTHING
         RETURNING period
       `,
-      [period, subject, recipients.length, sentBy]
+      [period, subject, recipients.length, sentBy, list.map(entrySlug).filter(Boolean)]
     );
-    if (claim.rowCount === 0) throw new ConflictException(`The ${period} digest has already been sent.`);
+    if (claim.rowCount === 0) throw new ConflictException(`This digest (${period}) has already been sent.`);
 
     void this.deliver(period, subject, buildDigestEmail(period, list), recipients, secret).catch((error) =>
       this.logger.error(`Changelog digest ${period} stopped: ${error instanceof Error ? error.message : String(error)}`)
@@ -200,20 +208,29 @@ export class ProductUpdatesService {
   private async findSend(period: string): Promise<DigestSend | null> {
     const result = await this.database.query<Record<string, unknown>>(`SELECT * FROM changelog_digest_sends WHERE period = $1`, [period]);
     const row = result.rows[0];
-    if (!row) return null;
-    return {
-      period: String(row.period),
-      subject: String(row.subject),
-      status: row.status as DigestSend['status'],
-      recipientCount: Number(row.recipient_count),
-      sentCount: Number(row.sent_count),
-      failedCount: Number(row.failed_count),
-      lastError: (row.last_error as string | null) ?? null,
-      sentBy: String(row.sent_by),
-      startedAt: new Date(row.started_at as string).toISOString(),
-      finishedAt: row.finished_at ? new Date(row.finished_at as string).toISOString() : null
-    };
+    return row ? toSend(row) : null;
   }
+}
+
+function toSend(row: Record<string, unknown>): DigestSend {
+  return {
+    period: String(row.period),
+    subject: String(row.subject),
+    status: row.status as DigestSend['status'],
+    recipientCount: Number(row.recipient_count),
+    sentCount: Number(row.sent_count),
+    failedCount: Number(row.failed_count),
+    lastError: (row.last_error as string | null) ?? null,
+    sentBy: String(row.sent_by),
+    startedAt: new Date(row.started_at as string).toISOString(),
+    finishedAt: row.finished_at ? new Date(row.finished_at as string).toISOString() : null,
+    entrySlugs: Array.isArray(row.entry_slugs) ? row.entry_slugs.map(String) : []
+  };
+}
+
+/** An entry's slug is the anchor of its changelog link. */
+function entrySlug(entry: DigestEntry): string {
+  return entry.url.split('#')[1] ?? '';
 }
 
 function normalize(email: string): string {
@@ -221,8 +238,8 @@ function normalize(email: string): string {
 }
 
 export function assertPeriod(period: string): void {
-  if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
-    throw new BadRequestException('period must be a month, YYYY-MM.');
+  if (typeof period !== 'string' || !/^(since-\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])|\d{4}-(0[1-9]|1[0-2]))$/.test(period)) {
+    throw new BadRequestException('period must be a month (YYYY-MM) or since-YYYY-MM-DD.');
   }
 }
 
