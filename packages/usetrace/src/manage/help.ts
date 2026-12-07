@@ -16,7 +16,8 @@ ${colors.bold('Usage')}
 ${colors.bold('Setup')}
   (no command)           Interactive setup wizard: pick products, sign in with your browser,
                          install the SDK and verify the first event
-                         (--project-id/--write-key to skip sign-in, --no-browser to print the link)
+                         (--project-id/--write-key to skip sign-in, --no-browser to print the link,
+                         --yes to never prompt: default products, no menus, for agents and CI)
   audit                  Inspect the instrumentation in this project (alias: doctor)
   verify                 Wait for a live event from this project
 

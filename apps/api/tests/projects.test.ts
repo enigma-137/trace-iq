@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ProjectsService } from '../src/modules/projects/projects.service';
+import { ProjectsController } from '../src/modules/projects/projects.controller';
+import { OrganizationsService } from '../src/modules/organizations/organizations.service';
 import { mockDatabase, rows, affected } from './helpers/mock-db';
 
 type ProjectRow = {
@@ -202,5 +204,58 @@ describe('ProjectsService.deleteProject', () => {
     const db = mockDatabase(() => rows([]));
     const service = new ProjectsService(db as never);
     await expect(service.deleteProject(user, 'proj_nonexistent')).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('ProjectsController.createWriteKey', () => {
+  function setup(role: string) {
+    const auditRecord = vi.fn().mockResolvedValue(undefined);
+    const db = mockDatabase((text) => {
+      if (/FROM projects p\s+JOIN organizations o/.test(text)) {
+        return rows([
+          { project_id: 'proj_1', project_name: 'Web App', organization_id: 'org_1', organization_name: 'Acme', role }
+        ]);
+      }
+      return rows([]);
+    });
+    const organizations = new OrganizationsService(db as never, undefined, { record: auditRecord } as never);
+    const requireScope = vi.fn();
+    const auth = {
+      getDashboardUser: vi.fn().mockResolvedValue({ id: 'user_1', authMethod: 'pat', scopes: ['projects:read'] }),
+      requireScope
+    };
+    const controller = new ProjectsController(auth as never, undefined as never, organizations);
+    return { db, controller, auditRecord, requireScope };
+  }
+
+  it('adds a write key without revoking the existing ones, needing only projects:read', async () => {
+    const { db, controller, auditRecord, requireScope } = setup('admin');
+
+    const result = await controller.createWriteKey('proj_1', 'MCP setup', 'Bearer trq_pat_x');
+
+    expect(requireScope).toHaveBeenCalledWith(expect.objectContaining({ id: 'user_1' }), 'projects:read');
+    expect(result.project).toEqual({ id: 'proj_1', name: 'Web App', organizationId: 'org_1', organizationName: 'Acme' });
+    expect(result.writeKey.value).toMatch(/^trq_live_/);
+    expect(result.writeKey.prefix).toBe(result.writeKey.value.slice(0, 16));
+
+    const inserts = db.queryCalls(/INSERT INTO project_write_keys/);
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].values).toEqual(expect.arrayContaining(['proj_1', 'MCP setup', 'user_1']));
+    expect(db.queryCalls(/revoked_at = now\(\)/)).toHaveLength(0);
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'write_key.created', metadata: expect.objectContaining({ projectId: 'proj_1', source: 'api' }) })
+    );
+  });
+
+  it('names the key "API setup" when no name is given', async () => {
+    const { db, controller } = setup('owner');
+    await controller.createWriteKey('proj_1', undefined, 'Bearer x');
+    expect(db.queryCalls(/INSERT INTO project_write_keys/)[0].values).toContain('API setup');
+  });
+
+  it('refuses members who are not owners or admins', async () => {
+    const { db, controller } = setup('member');
+    await expect(controller.createWriteKey('proj_1', 'MCP setup', 'Bearer x')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(db.queryCalls(/INSERT INTO project_write_keys/)).toHaveLength(0);
   });
 });

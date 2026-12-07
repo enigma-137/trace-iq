@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- New `setup_project` tool, so you can ask a coding assistant to "set up TraceIQ for this project". The server
+  cannot touch your files, so it doesn't install anything: it picks the project (or returns a dashboard link to
+  create one), adds a write key, and returns the `npx traceiq-cli setup --yes ...` command for the assistant to
+  run in your repo, the env var names per framework, and a `traceiq-cli verify` command to confirm events
+  arrive. Needs `projects:read`, and asks you to confirm before adding the key in clients that support it.
+- New `setup-traceiq` prompt that runs the whole setup.
+
 ## 0.9.0
 
 - Fix `npx traceiq-mcp-server` failing with "could not determine executable to run", which MCP

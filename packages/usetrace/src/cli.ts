@@ -89,8 +89,9 @@ export async function runCli(args: string[] = []): Promise<void> {
     return;
   }
 
-  // If TraceIQ is already installed, show rerun menu
-  if (state.sdkDetected && state.providerConfigured && state.projectKeyConfigured) {
+  // If TraceIQ is already installed, show rerun menu. With --yes there is no menu:
+  // setup runs again and adds whatever is missing (an agent re-running the command).
+  if (!options.yes && state.sdkDetected && state.providerConfigured && state.projectKeyConfigured) {
     console.log(`\n${colors.bold('TraceIQ is already installed.')}\n`);
     logSuccess('SDK detected');
     logSuccess('Provider configured');
@@ -141,10 +142,10 @@ export async function runCli(args: string[] = []): Promise<void> {
     selected: p.defaultSelected
   }));
 
-  const selectedProducts = await multiSelectPrompt(
-    'What would you like to configure?',
-    initialProducts
-  );
+  // --yes takes the default products without asking, even in a terminal.
+  const selectedProducts = options.yes
+    ? initialProducts.filter((p) => p.selected).map((p) => p.id)
+    : await multiSelectPrompt('What would you like to configure?', initialProducts);
 
   if (selectedProducts.length === 0) {
     logWarning('No products selected. Exiting.');
@@ -157,7 +158,8 @@ export async function runCli(args: string[] = []): Promise<void> {
     flags: { projectId: options.projectId, writeKey: options.writeKey },
     existing: existingCreds,
     noBrowser: options.noBrowser,
-    openUrl
+    openUrl,
+    ...(options.yes ? { interactive: false } : {})
   });
   if (!credentials) {
     logWarning('Setup stopped: no project keys.');
@@ -394,7 +396,7 @@ async function runVerificationOnlyFlow(
   }
 }
 
-function parseCliArgs(args: string[]): CliOptions {
+export function parseCliArgs(args: string[]): CliOptions {
   const options: CliOptions = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -416,6 +418,8 @@ function parseCliArgs(args: string[]): CliOptions {
       options.skipVerify = true;
     } else if (arg === '--no-browser') {
       options.noBrowser = true;
+    } else if (arg === '--yes' || arg === '-y' || arg === '--non-interactive') {
+      options.yes = true;
     }
   }
   return options;

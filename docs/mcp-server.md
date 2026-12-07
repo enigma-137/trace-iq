@@ -93,6 +93,7 @@ Then provide the environment variables required by your client.
 The server currently exposes these tools:
 
 - `list_projects`
+- `setup_project` (returns the `npx traceiq-cli setup --yes ...` command for a coding assistant to run in your repo)
 - `list_feature_flags`
 - `create_feature_flag`
 - `update_feature_flag`

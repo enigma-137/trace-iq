@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- `--yes` (also `-y`, `--non-interactive`) runs setup without prompting, even when a coding assistant's shell
+  looks like a terminal: default products, no "already installed" menu, keys from the flags or the env file. It
+  exits 1 instead of asking when there are no keys. The TraceIQ MCP server's `setup_project` tool returns this
+  command.
+
 ## 0.5.0
 
 - The setup wizard signs you in with your browser, the way MCP clients connect: press Enter, pick a project in the dashboard, and the wizard writes the Project ID and a newly created write key to your env file. Existing write keys keep working. You can still paste keys by hand, and `--project-id`/`--write-key` skip sign-in.

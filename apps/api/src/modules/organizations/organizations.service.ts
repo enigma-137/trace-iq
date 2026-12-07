@@ -401,10 +401,11 @@ export class OrganizationsService {
   }
 
   /**
-   * Adds a write key for the CLI setup wizard. Unlike regenerating, existing keys keep
-   * working, so apps that already send data are not broken by running setup again.
+   * Adds a write key for the CLI setup wizard (or an assistant setting up a repo through
+   * the API). Unlike regenerating, existing keys keep working, so apps that already send
+   * data are not broken by running setup again.
    */
-  async createSetupWriteKey(userId: string, projectId: string, name = 'CLI setup') {
+  async createSetupWriteKey(userId: string, projectId: string, name = 'CLI setup', source: 'cli' | 'api' = 'cli') {
     const transaction = await this.database.transaction(async (client) => {
       const project = await this.findSetupProject(userId, projectId, client);
       const writeKey = await this.createWriteKey(client, { id: userId }, project.id, name.slice(0, 80));
@@ -415,7 +416,7 @@ export class OrganizationsService {
       organizationId: transaction.project.organizationId,
       actorUserId: userId,
       action: 'write_key.created',
-      metadata: { projectId: transaction.project.id, projectName: transaction.project.name, source: 'cli' }
+      metadata: { projectId: transaction.project.id, projectName: transaction.project.name, source }
     });
 
     return transaction;
