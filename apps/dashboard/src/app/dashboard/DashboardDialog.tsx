@@ -1,6 +1,7 @@
 'use client';
 
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface DashboardDialogProps {
   open?: boolean;
@@ -24,6 +25,12 @@ export function DashboardDialog({
   onClose
 }: DashboardDialogProps) {
   const isShown = open ?? isOpen ?? false;
+  // The dialog is rendered into <body>, not where it is used. An ancestor with a
+  // backdrop-filter or transform (the sticky blurred header, for one) becomes the containing
+  // block for `fixed` children, which would centre the dialog on that ancestor and push its
+  // title and close button off-screen. document only exists after mount.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!isShown) {
@@ -40,11 +47,11 @@ export function DashboardDialog({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose, isShown]);
 
-  if (!isShown) {
+  if (!isShown || !mounted) {
     return null;
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-neutral-950/45 px-4 py-6 backdrop-blur-sm dark:bg-black/70"
       role="presentation"
@@ -83,6 +90,7 @@ export function DashboardDialog({
 
         {footer ? <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">{footer}</div> : null}
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }
