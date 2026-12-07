@@ -77,6 +77,12 @@ interface AskTraceIQContextValue {
   selectConversation: (id: string) => Promise<void>;
   startNewConversation: () => void;
   refreshQuota: () => Promise<void>;
+  /**
+   * A question to put in the input box, from openAsk({ initialQuestion }). The drawer fills
+   * the box and clears it; the user reviews and sends it, so nothing runs on a single click.
+   */
+  draftQuestion: string | null;
+  clearDraftQuestion: () => void;
   /** Confirms or cancels a proposed action; resolves with the updated action, or null on error. */
   decideAction: (actionId: string, decision: 'confirm' | 'cancel') => Promise<AskAction | null>;
 }
@@ -100,6 +106,8 @@ export function AskTraceIQProvider({
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [draftQuestion, setDraftQuestion] = useState<string | null>(null);
+  const clearDraftQuestion = useCallback(() => setDraftQuestion(null), []);
 
   const getSessionToken = useCallback(async () => {
     const {
@@ -210,8 +218,9 @@ export function AskTraceIQProvider({
       if (options) {
         setActiveContext(options);
         if (options.initialQuestion) {
-          // If starting with initial question, trigger it
+          // Start fresh and put the question in the input box, ready to send.
           startNewConversation();
+          setDraftQuestion(options.initialQuestion);
         }
       }
     },
@@ -361,7 +370,9 @@ export function AskTraceIQProvider({
       selectConversation,
       startNewConversation,
       refreshQuota,
-      decideAction
+      decideAction,
+      draftQuestion,
+      clearDraftQuestion
     }),
     [
       isOpen,
@@ -380,7 +391,9 @@ export function AskTraceIQProvider({
       selectConversation,
       startNewConversation,
       refreshQuota,
-      decideAction
+      decideAction,
+      draftQuestion,
+      clearDraftQuestion
     ]
   );
 

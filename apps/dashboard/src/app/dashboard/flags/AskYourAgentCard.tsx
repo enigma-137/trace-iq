@@ -3,26 +3,33 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from '@/lib/toast';
+import { useAskTraceIQ } from '@/components/ai/AskTraceIQContext';
 
 const DISMISS_KEY = 'traceiq_flags_agent_card_dismissed_v1';
 
 interface ExamplePrompt {
   label: string;
+  /** For Claude Code, Cursor or Codex through the MCP. */
   prompt: string;
+  /** The same request for the Ask TraceIQ chat; absent when the chat can't do it (editing code). */
+  chatPrompt?: string;
 }
 
 const EXAMPLES: ExamplePrompt[] = [
   {
     label: 'Create a flag',
-    prompt: 'Use the TraceIQ MCP to create a feature flag called "new-checkout" in production. Leave it off for now.'
+    prompt: 'Use the TraceIQ MCP to create a feature flag called "new-checkout" in production. Leave it off for now.',
+    chatPrompt: 'Create a feature flag called "new-checkout" in production. Leave it off for now.'
   },
   {
     label: 'Gradual rollout',
-    prompt: 'Use the TraceIQ MCP to roll out the "new-checkout" feature flag to 10% of users and turn it on.'
+    prompt: 'Use the TraceIQ MCP to roll out the "new-checkout" feature flag to 10% of users and turn it on.',
+    chatPrompt: 'Roll out the "new-checkout" feature flag to 10% of users and turn it on.'
   },
   {
     label: 'Target a segment',
-    prompt: 'Use the TraceIQ MCP to turn on the "beta-dashboard" feature flag only for users whose plan is "pro".'
+    prompt: 'Use the TraceIQ MCP to turn on the "beta-dashboard" feature flag only for users whose plan is "pro".',
+    chatPrompt: 'Turn on the "beta-dashboard" feature flag only for users whose plan is "pro".'
   },
   {
     label: 'Flag + code',
@@ -40,6 +47,7 @@ export function AskYourAgentCard({ projectId }: { projectId?: string }) {
   const [visible, setVisible] = useState(false);
   const [selected, setSelected] = useState(0);
   const [copied, setCopied] = useState(false);
+  const { openAsk } = useAskTraceIQ();
 
   useEffect(() => {
     setVisible(localStorage.getItem(DISMISS_KEY) !== 'true');
@@ -59,6 +67,11 @@ export function AskYourAgentCard({ projectId }: { projectId?: string }) {
     } catch {
       toast.error('Your browser blocked copying. Allow clipboard access and try again.');
     }
+  }
+
+  function askTraceIQ() {
+    if (!example.chatPrompt) return;
+    openAsk({ surface: 'flags', contextTitle: 'Feature flags', initialQuestion: example.chatPrompt });
   }
 
   function dismiss() {
@@ -89,8 +102,8 @@ export function AskYourAgentCard({ projectId }: { projectId?: string }) {
             Ask your agent
           </h2>
           <p className="mt-1 text-xs text-neutral-500 dark:text-slate-400">
-            With the TraceIQ MCP connected, Claude Code, Cursor or Codex can create flags, change rollouts and targeting, and add the
-            flag check to your code. Changes to who sees a flag ask you to confirm first.
+            Ask TraceIQ here, or Claude Code, Cursor or Codex with the TraceIQ MCP connected, to create flags and change rollouts and
+            targeting. Your coding agent can also add the flag check to your code. Changes to who sees a flag ask you to confirm first.
           </p>
           <Link
             href="/docs?page=mcp"
@@ -135,6 +148,23 @@ export function AskYourAgentCard({ projectId }: { projectId?: string }) {
             >
               {copied ? 'Copied' : 'Copy'}
             </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {example.chatPrompt ? (
+              <>
+                <button
+                  type="button"
+                  onClick={askTraceIQ}
+                  className="inline-flex h-7 items-center rounded-md border border-neutral-300 bg-white px-2.5 text-[11px] font-semibold text-neutral-800 transition hover:bg-neutral-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Ask TraceIQ
+                </button>
+                <span className="text-[11px] text-neutral-500 dark:text-slate-400">Opens the chat with this request, ready for you to send.</span>
+              </>
+            ) : (
+              <span className="text-[11px] text-neutral-500 dark:text-slate-400">Editing your code needs a coding agent, so this one is copy only.</span>
+            )}
           </div>
         </div>
       </div>
