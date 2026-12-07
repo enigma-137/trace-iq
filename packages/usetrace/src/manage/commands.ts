@@ -1131,7 +1131,7 @@ function formatBytes(value: number): string {
   return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function openUrl(url: string): Promise<void> {
+export function openUrl(url: string): Promise<void> {
   const [command, args] =
     process.platform === 'win32'
       ? ['rundll32', ['url.dll,FileProtocolHandler', url]]

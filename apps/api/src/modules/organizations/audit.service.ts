@@ -12,6 +12,7 @@ export type AuditAction =
   | 'invite.cancelled'
   | 'invite.accepted'
   | 'write_key.rotated'
+  | 'write_key.created'
   | 'project.created'
   | 'project.renamed'
   | 'project.deleted'

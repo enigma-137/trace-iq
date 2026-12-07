@@ -16,6 +16,9 @@ export interface CliConfig {
   token?: string;
   projectId?: string;
   projectName?: string;
+  /** The OAuth client the setup wizard registered for browser sign-in, and the API it belongs to. */
+  oauthClientId?: string;
+  oauthClientApiUrl?: string;
 }
 
 export function configDir(env: NodeJS.ProcessEnv = process.env): string {

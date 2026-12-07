@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../database/database.service';
 import { PersonalAccessTokensService } from '../auth/personal-access-tokens.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTHORIZATION_CODE_TTL_SECONDS,
@@ -32,7 +33,11 @@ export interface AuthorizeParams {
   scope?: unknown;
   state?: unknown;
   resource?: unknown;
+  /** `sdk_setup` when the CLI setup wizard is asking; the consent page then picks a project. */
+  intent?: unknown;
 }
+
+export const SDK_SETUP_INTENT = 'sdk_setup';
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
@@ -40,7 +45,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 export class OAuthService {
   constructor(
     private readonly database: DatabaseService,
-    private readonly tokens: PersonalAccessTokensService
+    private readonly tokens: PersonalAccessTokensService,
+    private readonly organizations?: OrganizationsService
   ) {}
 
   /** RFC 7591 dynamic client registration for public (PKCE) clients. */
@@ -102,20 +108,40 @@ export class OAuthService {
   }
 
   /** The user approved on the consent page: create a one-time code and return where to send them. */
-  async approve(userId: string, params: AuthorizeParams & { allowWrites?: unknown }) {
+  async approve(userId: string, params: AuthorizeParams & { allowWrites?: unknown; projectId?: unknown }) {
     const { client, redirectUri, error } = await this.checkAuthorizeRequest(params);
     const state = text(params.state);
     if (error) return { redirectUrl: withParams(redirectUri, { error: error.error, error_description: error.description, state }) };
+
+    // The CLI setup wizard also gets a write key for the project picked on the consent page.
+    // Check the user may create one now, so a problem shows on the page rather than in the CLI.
+    let setupProjectId: string | null = null;
+    if (params.intent === SDK_SETUP_INTENT) {
+      const projectId = text(params.projectId);
+      if (!projectId) throw new OAuthError('invalid_request', 'Pick the project to set up.');
+      if (!this.organizations) throw new OAuthError('server_error', 'Project setup is not available on this server.', 500);
+      setupProjectId = (await this.organizations.findSetupProject(userId, projectId)).id;
+    }
 
     const scopes = grantableScopes(params.scope, params.allowWrites === true);
     const code = randomBytes(32).toString('base64url');
     await this.database.query(
       `
         INSERT INTO oauth_authorization_codes
-          (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, resource, expires_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))
+          (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, resource, expires_at, setup_project_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)
       `,
-      [hashSecret(code), client.id, userId, redirectUri, params.codeChallenge, scopes, text(params.resource) ?? null, AUTHORIZATION_CODE_TTL_SECONDS]
+      [
+        hashSecret(code),
+        client.id,
+        userId,
+        redirectUri,
+        params.codeChallenge,
+        scopes,
+        text(params.resource) ?? null,
+        AUTHORIZATION_CODE_TTL_SECONDS,
+        setupProjectId
+      ]
     );
     // Old codes are useless; clear them out as we go.
     await this.database.query(`DELETE FROM oauth_authorization_codes WHERE expires_at < now() - interval '1 day'`);
@@ -150,12 +176,13 @@ export class OAuthService {
       redirect_uri: string;
       code_challenge: string;
       scopes: string[];
+      setup_project_id: string | null;
     }>(
       `
         UPDATE oauth_authorization_codes
         SET used_at = now()
         WHERE code_hash = $1 AND client_id = $2 AND used_at IS NULL AND expires_at > now()
-        RETURNING user_id, redirect_uri, code_challenge, scopes
+        RETURNING user_id, redirect_uri, code_challenge, scopes, setup_project_id
       `,
       [hashSecret(code), client.id]
     );
@@ -166,6 +193,20 @@ export class OAuthService {
     }
     if (!verifyPkce(body.code_verifier, grant.code_challenge)) {
       throw new OAuthError('invalid_grant', 'code_verifier does not match the code challenge.');
+    }
+
+    // The CLI setup wizard's write key is created only now, so its value is never stored:
+    // it goes straight to the CLI. Created before the token so a failure leaves neither.
+    let setup: Record<string, string> | undefined;
+    if (grant.setup_project_id && this.organizations) {
+      const { project, writeKey } = await this.organizations.createSetupWriteKey(grant.user_id, grant.setup_project_id);
+      setup = {
+        project_id: project.id,
+        project_name: project.name,
+        organization_id: project.organizationId,
+        organization_name: project.organizationName,
+        write_key: writeKey.value
+      };
     }
 
     const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_SECONDS * 1000).toISOString();
@@ -180,7 +221,8 @@ export class OAuthService {
       access_token: token.token,
       token_type: 'Bearer',
       expires_in: ACCESS_TOKEN_TTL_SECONDS,
-      scope: grant.scopes.join(' ')
+      scope: grant.scopes.join(' '),
+      ...(setup ? { traceiq_setup: setup } : {})
     };
   }
 }

@@ -13,9 +13,10 @@ import {
   renderSetupReport,
   renderVerificationCard,
   selectPrompt,
-  symbols,
-  textPrompt
+  symbols
 } from './terminal/ui.js';
+import { printTraceMascot } from './terminal/mascot.js';
+import { connectProject } from './auth/connect.js';
 import {
   detectExistingEnvCredentials,
   detectPackageManager,
@@ -25,7 +26,8 @@ import {
 import { TraceIQInstaller } from './installer/installer.js';
 import { TraceIQVerifier } from './verifier/verifier.js';
 import { CliOptions, TRACEIQ_PRODUCTS, TraceIQProduct } from './types.js';
-import { MANAGE_COMMANDS, runManageCommand } from './manage/commands.js';
+import { MANAGE_COMMANDS, openUrl, runManageCommand } from './manage/commands.js';
+import { loadConfig, resolveContext } from './manage/config.js';
 import { MAIN_HELP } from './manage/help.js';
 
 const WIZARD_COMMANDS = new Set(['setup', 'init', 'audit', 'doctor', 'verify']);
@@ -149,18 +151,22 @@ export async function runCli(args: string[] = []): Promise<void> {
     return;
   }
 
-  // Resolve or Prompt for Credentials
-  let projectId = options.projectId || existingCreds.projectId;
-  let writeKey = options.writeKey || existingCreds.writeKey;
-
-  if (!projectId) {
-    console.log();
-    projectId = await textPrompt('Enter your TraceIQ Project ID', 'prj_default');
+  // Connect a project: browser sign-in fills in the Project ID and write key.
+  const credentials = await connectProject({
+    apiUrl: defaultApiUrl,
+    flags: { projectId: options.projectId, writeKey: options.writeKey },
+    existing: existingCreds,
+    noBrowser: options.noBrowser,
+    openUrl
+  });
+  if (!credentials) {
+    logWarning('Setup stopped: no project keys.');
+    process.exitCode = 1;
+    return;
   }
-
-  if (!writeKey) {
-    writeKey = await textPrompt('Enter your TraceIQ Write Key', 'tiq_live_default');
-  }
+  const { projectId, writeKey } = credentials;
+  const dashboardLink = await liveDashboardUrl(defaultApiUrl, projectId, credentials.organizationId);
+  console.log();
 
   // Installation
   const spinner = createSpinner('Configuring TraceIQ...').start();
@@ -190,6 +196,7 @@ export async function runCli(args: string[] = []): Promise<void> {
     logInfo('Skipping verification step (--skip-verify).');
     const report = installer.createReport(state, changes, selectedProducts, 'skipped');
     renderSetupReport(report);
+    printFinish(dashboardLink, 'installed');
     return;
   }
 
@@ -206,6 +213,7 @@ export async function runCli(args: string[] = []): Promise<void> {
     logInfo('Make sure your TraceIQ API is running, then verify with `npx traceiq-cli verify`.');
     const report = installer.createReport(state, changes, selectedProducts, 'skipped');
     renderSetupReport(report);
+    printFinish(dashboardLink, 'unverified');
     return;
   }
 
@@ -248,6 +256,7 @@ export async function runCli(args: string[] = []): Promise<void> {
     });
 
     renderSetupReport(report);
+    printFinish(dashboardLink, 'verified');
   } catch (error) {
     listenSpinner.fail(`Could not verify the connection: ${error instanceof Error ? error.message : error}`);
     console.log(`\n  ${colors.yellow('Troubleshooting:')}`);
@@ -263,8 +272,40 @@ export async function runCli(args: string[] = []): Promise<void> {
 
     const report = installer.createReport(state, changes, selectedProducts, 'timeout');
     renderSetupReport(report);
+    printFinish(dashboardLink, 'unverified');
     process.exitCode = 1;
   }
+}
+
+/** The project's live dashboard: the dashboard origin follows the API (or TRACEIQ_DASHBOARD_URL). */
+export async function liveDashboardUrl(apiUrl: string, projectId: string, organizationId?: string): Promise<string> {
+  const config = await loadConfig();
+  const { dashboardUrl } = resolveContext({ apiUrl }, config, process.env);
+  const url = new URL(`${dashboardUrl}/dashboard`);
+  url.searchParams.set('projectId', projectId);
+  if (organizationId) url.searchParams.set('organizationId', organizationId);
+  return url.toString();
+}
+
+/**
+ * The last thing the wizard prints: the live dashboard link, and Trace waving when setup
+ * finished cleanly. When the first event didn't arrive yet, the link still helps, so it
+ * is printed without the celebration.
+ */
+function printFinish(dashboardLink: string, outcome: 'verified' | 'installed' | 'unverified') {
+  console.log(`  ${colors.bold('Your live dashboard:')}`);
+  console.log(`  ${colors.cyan(colors.underline(dashboardLink))}`);
+
+  if (outcome === 'unverified') {
+    console.log();
+    return;
+  }
+
+  printTraceMascot(
+    outcome === 'verified'
+      ? ["All set! I'm watching your app now.", 'Your first event just landed.']
+      : ["All set! I'm ready when your app is.", 'Start it up and events will roll in.']
+  );
 }
 
 async function runAuditFlow(state: any) {
@@ -373,6 +414,8 @@ function parseCliArgs(args: string[]): CliOptions {
       options.dryRun = true;
     } else if (arg === '--skip-verify') {
       options.skipVerify = true;
+    } else if (arg === '--no-browser') {
+      options.noBrowser = true;
     }
   }
   return options;

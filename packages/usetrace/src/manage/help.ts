@@ -14,7 +14,9 @@ ${colors.bold('Usage')}
   npx traceiq-cli [command] [flags]
 
 ${colors.bold('Setup')}
-  (no command)           Interactive setup wizard: install the SDK and verify the first event
+  (no command)           Interactive setup wizard: pick products, sign in with your browser,
+                         install the SDK and verify the first event
+                         (--project-id/--write-key to skip sign-in, --no-browser to print the link)
   audit                  Inspect the instrumentation in this project (alias: doctor)
   verify                 Wait for a live event from this project
 

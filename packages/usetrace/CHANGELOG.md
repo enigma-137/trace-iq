@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The setup wizard signs you in with your browser, the way MCP clients connect: press Enter, pick a project in the dashboard, and the wizard writes the Project ID and a newly created write key to your env file. Existing write keys keep working. You can still paste keys by hand, and `--project-id`/`--write-key` skip sign-in.
+- The wizard also saves the sign-in for the CLI, so `traceiq logs`, `events`, `errors` and `status` work right after setup.
+- When the env file already has keys, the wizard asks whether to keep that project or sign in and pick another.
+- Pasting keys no longer falls back to the placeholders `prj_default` and `tiq_live_default` when you press Enter.
+- Setup ends with a link to the project's live dashboard and a wave from Trace, the TraceIQ robot.
+- `--no-browser` prints the sign-in link instead of opening a browser.
+- Without a terminal and without keys, the wizard stops and asks for `--project-id` and `--write-key` instead of using placeholders.
+
 ## 0.4.0
 
 - Add `traceiq import posthog <file>` to import events from a PostHog export (JSON Lines, a JSON array, or an API response with `results`). Page views, identifies and aliases are mapped to their TraceIQ equivalents, custom events keep their names, and PostHog-internal events are skipped and listed. `--dry-run` shows what would be imported without sending anything.

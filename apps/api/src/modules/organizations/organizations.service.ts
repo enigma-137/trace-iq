@@ -357,6 +357,70 @@ export class OrganizationsService {
     return transaction;
   }
 
+  /**
+   * The project a user may set up from the CLI: one in an organization where they are an
+   * owner or admin, and that is not read-only. Throws otherwise.
+   */
+  async findSetupProject(userId: string, projectId: string, executor: QueryExecutor = this.database) {
+    const result = await executor.query<{
+      project_id: string;
+      project_name: string;
+      organization_id: string;
+      organization_name: string;
+      role: MemberRole;
+    }>(
+      `
+        SELECT p.id AS project_id, p.name AS project_name, o.id AS organization_id, o.name AS organization_name, om.role
+        FROM projects p
+        JOIN organizations o ON o.id = p.organization_id
+        JOIN organization_members om ON om.organization_id = o.id AND om.user_id = $1
+        WHERE p.id = $2
+          AND NOT EXISTS (
+            SELECT 1 FROM account_lifecycle_requests r
+            WHERE r.target_type = 'organization' AND r.target_id = o.id AND r.status = 'pending'
+          )
+        LIMIT 1;
+      `,
+      [userId, projectId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundException('Project not found.');
+    }
+    if (!['owner', 'admin'].includes(row.role)) {
+      throw new ForbiddenException('Only owners and admins can create write keys for this project.');
+    }
+    await this.entitlements.assertMemberWritable(row.organization_id, userId, executor);
+    await this.entitlements.assertProjectWritable(row.project_id, executor);
+    return {
+      id: row.project_id,
+      name: row.project_name,
+      organizationId: row.organization_id,
+      organizationName: row.organization_name
+    };
+  }
+
+  /**
+   * Adds a write key for the CLI setup wizard. Unlike regenerating, existing keys keep
+   * working, so apps that already send data are not broken by running setup again.
+   */
+  async createSetupWriteKey(userId: string, projectId: string, name = 'CLI setup') {
+    const transaction = await this.database.transaction(async (client) => {
+      const project = await this.findSetupProject(userId, projectId, client);
+      const writeKey = await this.createWriteKey(client, { id: userId }, project.id, name.slice(0, 80));
+      return { project, writeKey };
+    });
+
+    await this.audit?.record({
+      organizationId: transaction.project.organizationId,
+      actorUserId: userId,
+      action: 'write_key.created',
+      metadata: { projectId: transaction.project.id, projectName: transaction.project.name, source: 'cli' }
+    });
+
+    return transaction;
+  }
+
   async renameOrganization(user: DashboardUser, input: BootstrapSetupRequest, organizationId?: string) {
     const organizationName = this.cleanName(input.organizationName ?? input.name, '');
 
@@ -906,7 +970,7 @@ export class OrganizationsService {
 
   private async createWriteKey(
     client: QueryExecutor,
-    user: DashboardUser,
+    user: Pick<DashboardUser, 'id'>,
     projectId: string,
     name = 'Default write key'
   ) {

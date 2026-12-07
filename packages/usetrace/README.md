@@ -15,22 +15,37 @@ Full guide: [traceiq.run/docs?page=cli](https://traceiq.run/docs?page=cli).
 ## Quick start
 
 ```bash
-npx traceiq-cli                 # 1. instrument your app (first time only)
-traceiq login                   # 2. paste a personal access token
-traceiq projects use            # 3. pick the project to work with
-traceiq env pull                # 4. write its env vars into this repo
-traceiq logs --follow           # 5. watch logs while you develop
+npx traceiq-cli                 # 1. instrument your app: sign in with your browser, keys are filled in
+traceiq logs --follow           # 2. watch logs while you develop
 ```
+
+The wizard signs the CLI in too, so `logs`, `events`, `errors` and `status` work straight
+away. On another machine or in CI, use `traceiq login` with a personal access token instead.
 
 ## Setup wizard
 
 | Command | What it does |
 | --- | --- |
-| `traceiq` | Detects your framework, installs the SDK, writes env vars and waits for the first event |
+| `traceiq` | Detects your framework, asks which products to set up, signs you in with your browser, installs the SDK, writes env vars and waits for the first event |
 | `traceiq audit` | Checks the instrumentation already in the project (alias `doctor`) |
 | `traceiq verify` | Waits for a live event using the project ID and write key in your `.env` |
 
-Wizard flags: `--project-id`, `--write-key`, `--api-url`, `--timeout <seconds>`, `--dry-run`, `--skip-verify`, `--probe`.
+Wizard flags: `--project-id`, `--write-key`, `--api-url`, `--timeout <seconds>`, `--dry-run`, `--skip-verify`, `--probe`, `--no-browser`.
+
+### Browser sign-in
+
+When the project has no TraceIQ keys yet, the wizard offers to sign in with your browser:
+
+1. Press **Enter** and the TraceIQ dashboard opens (sign in or sign up if needed).
+2. Pick the project to set up and click **Allow access**.
+3. The browser hands control back to the terminal. The wizard writes the Project ID and a new
+   write key to your env file, then finishes the setup and links you to your live dashboard.
+
+The write key is created just for this app; existing keys keep working. Only organization owners
+and admins can create one. Over SSH or in a container, pass `--no-browser` to print the link and
+open it on any machine. The callback still has to reach `127.0.0.1` on the machine running the
+wizard, so when that isn't possible, pass `--project-id` and `--write-key` (or paste them when asked).
+In CI, or anywhere without a terminal, pass both flags.
 
 ## Log in
 

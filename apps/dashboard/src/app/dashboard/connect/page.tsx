@@ -4,10 +4,11 @@ import { ConnectConsent } from './ConnectConsent';
 
 export const dynamic = 'force-dynamic';
 
-const OAUTH_PARAMS = ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource'] as const;
+const OAUTH_PARAMS = ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource', 'intent', 'project_id'] as const;
 
 /**
- * OAuth consent for remote MCP clients. The API's /oauth/authorize sends the user here;
+ * OAuth consent for remote MCP clients, and for the CLI setup wizard (`intent=sdk_setup`),
+ * which also picks the project to set up. The API's /oauth/authorize sends the user here;
  * approving sends them back to the client with a one-time code.
  */
 export default async function ConnectPage({
