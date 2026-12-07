@@ -27,6 +27,7 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      target: slim
     environment:
       DATABASE_URL: postgresql://traceiq:traceiq-local@postgres:5432/traceiq
       DATABASE_SSL: "false"

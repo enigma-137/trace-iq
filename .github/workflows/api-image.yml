@@ -1,6 +1,7 @@
 name: API image
 
-# Builds the API Docker image the VPS deploys, and checks that a dashboard-only change
+# Builds the API Docker images the deploy workflow pushes (the `api` target with Chromium,
+# and the browser-free `slim` target that runs migrations), and checks that a dashboard-only change
 # reuses the slow layers (npm ci, Playwright + Chromium, the API build). The dashboard
 # is deployed by Vercel, so those changes should not rebuild the API on the server.
 
@@ -16,6 +17,7 @@ on:
       - packages/*/package.json
       - .dockerignore
       - docker-compose.yml
+      - .github/workflows/deploy.yml
       - .github/workflows/api-image.yml
   workflow_dispatch:
 
@@ -32,7 +34,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build
-        run: docker buildx build -f apps/api/Dockerfile --load -t traceiq-api:ci .
+        run: |
+          docker buildx build -f apps/api/Dockerfile --target api --load -t traceiq-api:ci .
+          docker buildx build -f apps/api/Dockerfile --target slim --load -t traceiq-api-slim:ci .
 
       - name: Check the image contents
         run: |
@@ -42,8 +46,21 @@ jobs:
             test -f contracts/mobile-replay/v1.schema.json
             test -d apps/api/migrations
             test ! -e apps/dashboard/src
+            test -d /root/.cache/ms-playwright
             echo "Image contents OK"
           '
+
+      - name: Check the slim image
+        run: |
+          docker run --rm --entrypoint sh traceiq-api-slim:ci -c '
+            set -e
+            test -f apps/api/dist/apps/api/src/main.js || test -f apps/api/dist/main.js
+            test -f apps/api/scripts/migrate.js
+            test -d apps/api/migrations
+            test ! -e /root/.cache/ms-playwright
+            echo "Slim image contents OK"
+          '
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep traceiq-api
 
       - name: A dashboard-only change reuses the slow layers
         run: |

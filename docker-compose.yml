@@ -1,3 +1,7 @@
+# The deploy workflow builds the migrate, api and mcp images in GitHub Actions, pushes them
+# to GHCR, and the VPS pulls them and tags them `current` (see .github/workflows/deploy.yml),
+# so production never builds here. `build:` is kept for self-hosting and local builds:
+# `docker compose up -d --build` still works without the registry.
 services:
   postgres:
     image: postgres:18-alpine
@@ -25,9 +29,11 @@ services:
       retries: 5
 
   migrate:
+    image: ghcr.io/enigma-137/trace-iq-api-slim:${TRACEIQ_IMAGE_TAG:-current}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      target: slim
     environment:
       DATABASE_URL: ${VPS_DATABASE_URL}
       DATABASE_SSL: "false"
@@ -38,9 +44,11 @@ services:
     restart: "no"
 
   api:
+    image: ghcr.io/enigma-137/trace-iq-api:${TRACEIQ_IMAGE_TAG:-current}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      target: api
     restart: unless-stopped
     depends_on:
       postgres:
@@ -125,6 +133,7 @@ services:
   mcp:
     # Remote MCP server for Claude, ChatGPT, Cursor and other AI apps. Served at
     # https://api.traceiq.run/mcp; the API is its OAuth authorization server.
+    image: ghcr.io/enigma-137/trace-iq-mcp:${TRACEIQ_IMAGE_TAG:-current}
     build:
       context: .
       dockerfile: packages/mcp-server/Dockerfile
@@ -141,9 +150,11 @@ services:
       - "127.0.0.1:8787:8787"
 
   sandbox-api:
+    image: ghcr.io/enigma-137/trace-iq-api:${TRACEIQ_IMAGE_TAG:-current}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      target: api
     restart: unless-stopped
     depends_on:
       postgres:
