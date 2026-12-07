@@ -156,6 +156,8 @@ DASHBOARD_URL=https://analytics.example.com
 NEXT_PUBLIC_API_URL=https://api.example.com
 ```
 
+With Supabase Auth in production, send its emails (sign-up confirmation, password reset, invites) through your own email provider: Supabase's built-in sender only allows a few emails an hour. See [Sending Supabase Auth emails through Resend](supabase-auth-email/README.md).
+
 `VPS_DATABASE_URL` uses `postgres`, the Compose service hostname. Do not use `localhost` from inside the API container. Set `CENCORI_API_KEY`, `RESEND_API_KEY`, and `RESEND_FROM` only when those optional features are required.
 
 The dashboard host needs:
