@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - The setup wizard signs you in with your browser, the way MCP clients connect: press Enter, pick a project in the dashboard, and the wizard writes the Project ID and a newly created write key to your env file. Existing write keys keep working. You can still paste keys by hand, and `--project-id`/`--write-key` skip sign-in.
 - The wizard also saves the sign-in for the CLI, so `traceiq logs`, `events`, `errors` and `status` work right after setup.
