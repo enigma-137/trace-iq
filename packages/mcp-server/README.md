@@ -161,6 +161,32 @@ Read-only tokens cannot perform mutations.
 
 - `list_projects`
 - `whoami`: who the token belongs to, its scopes, its projects, and the tools it cannot use
+- `setup_project`: everything a coding assistant needs to install TraceIQ in the repo it has open (see below)
+
+### Set up TraceIQ in a repo
+
+Connected to Claude Code, Cursor or another coding assistant, you can say *"set up TraceIQ for this project"*.
+The server cannot touch your files (the hosted one runs on our servers), so `setup_project` does not install
+anything. It:
+
+1. Picks the project: the `projectId` you pass, or your only project. With several it returns the list so the
+   assistant asks you; with none it returns a dashboard link to create one.
+2. Adds a write key to that project, named "MCP setup". Existing keys keep working. Only owners and admins can,
+   and in clients that support it the server asks you to confirm first.
+3. Returns the command for the assistant to run in your repo, where you see and approve it:
+
+   ```bash
+   npx -y traceiq-cli@latest setup --yes --skip-verify --project-id <id> --write-key <key>
+   ```
+
+   The CLI detects Next.js, Vite + React or Node, installs `traceiq-sdk-js`, adds the provider or init code and
+   writes the env vars: `NEXT_PUBLIC_TRACEIQ_*`, `VITE_TRACEIQ_*` or `TRACEIQ_*` (`PROJECT_ID`, `WRITE_KEY`,
+   `API_URL`). `--yes` means it never prompts, even in a terminal.
+4. Returns `npx -y traceiq-cli@latest verify --probe --timeout 60`, which sends a test event with the new keys
+   and exits 0 once TraceIQ receives it.
+
+It needs only `projects:read`: write keys are publishable (they ship in client bundles and can only send data
+in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whole flow.
 
 ---
 
@@ -310,6 +336,7 @@ The server also ships prompts, which clients such as Claude show as slash comman
 | `weekly-report` | Usage, conversion, retention, reliability and errors for the week |
 | `experiment-readout` | Which variant is winning, by how much, and whether to ship it |
 | `funnel-audit` | Where users drop out of a funnel, who they are, and what to fix |
+| `setup-traceiq` | Installs TraceIQ in the repo you have open with `setup_project` and the CLI, then verifies events arrive |
 
 ---
 

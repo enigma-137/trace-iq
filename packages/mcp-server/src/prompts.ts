@@ -116,5 +116,26 @@ export const prompts: Prompt[] = [
         '4. Check list_error_issues and search_requests (status "error") for failures on the pages or endpoints of that step.',
         'Report: conversion per step, the biggest leak, what the dropped users have in common, any errors on that step, and concrete fixes to try.'
       ].join('\n')
+  },
+  {
+    name: 'setup-traceiq',
+    title: 'Set up TraceIQ in this repo',
+    description: 'Install the TraceIQ SDK in the app you have open, connect it to a project and check that events arrive.',
+    arguments: [
+      { name: 'project', description: 'Project name or id to send data to. Leave empty to use the only project, or to choose.' }
+    ],
+    render: (args) =>
+      [
+        'Set up TraceIQ in the app in my current working directory.',
+        args.project
+          ? `Project: "${args.project}". If that is a name, find its id with list_projects first.`
+          : 'If I have several TraceIQ projects, ask me which one to use.',
+        "1. Look at package.json to see the framework (Next.js, Vite + React or Node) and confirm you are in the app's root.",
+        '2. Call setup_project (with projectId and framework when you know them). If it says there is no project, give me the link to create one and stop. If it asks to choose, ask me.',
+        '3. Show me the command it returns, then run it in this repo with your own shell. Do not install the SDK or edit files by hand instead: the command does it.',
+        '4. Show me what changed (git diff --stat and the env file it wrote).',
+        '5. Run the verify command it returns and tell me whether it passed. If it failed, read the CLI output and fix what it says (often a Content-Security-Policy or a wrong working directory).',
+        'Finish with the dashboard link and a reminder to add the same env vars to my hosting provider.'
+      ].join('\n')
   }
 ];

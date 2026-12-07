@@ -30,7 +30,19 @@ away. On another machine or in CI, use `traceiq login` with a personal access to
 | `traceiq audit` | Checks the instrumentation already in the project (alias `doctor`) |
 | `traceiq verify` | Waits for a live event using the project ID and write key in your `.env` |
 
-Wizard flags: `--project-id`, `--write-key`, `--api-url`, `--timeout <seconds>`, `--dry-run`, `--skip-verify`, `--probe`, `--no-browser`.
+Wizard flags: `--project-id`, `--write-key`, `--api-url`, `--timeout <seconds>`, `--dry-run`, `--skip-verify`, `--probe`, `--no-browser`, `--yes`.
+
+### Non-interactive setup (agents and CI)
+
+`--yes` (or `-y`, `--non-interactive`) never prompts, even in a terminal: it sets up the default products,
+skips the "already installed" menu and re-runs setup to add what is missing, and takes the keys from the flags
+or the env file. Without keys it exits 1 instead of asking. Coding assistants get this command from the
+TraceIQ MCP server's `setup_project` tool:
+
+```bash
+npx -y traceiq-cli@latest setup --yes --skip-verify --project-id <id> --write-key <key>
+npx -y traceiq-cli@latest verify --probe --timeout 60
+```
 
 ### Browser sign-in
 

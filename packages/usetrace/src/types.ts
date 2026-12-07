@@ -151,6 +151,12 @@ export interface CliOptions {
   probe?: boolean;
   /** Print the browser sign-in link instead of opening it. */
   noBrowser?: boolean;
+  /**
+   * Never prompt (--yes): take the default products, use the keys given as flags or found
+   * in an env file, and re-run setup when TraceIQ is already installed. For agents and CI,
+   * whose shells may still report a TTY.
+   */
+  yes?: boolean;
   timeout?: number;
   cwd?: string;
 }

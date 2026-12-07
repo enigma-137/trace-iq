@@ -35,6 +35,29 @@ export class ProjectsController {
   }
 
   /**
+   * Adds a write key to a project so an assistant (the MCP server's setup_project tool)
+   * can install the SDK in a repo. Existing keys keep working. Write keys are publishable
+   * (they ship in client bundles and only send data in), so projects:read is enough, as
+   * for the CLI's browser setup; the caller must still be an owner or admin. Audited.
+   */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post(':id/write-keys')
+  async createWriteKey(
+    @Param('id') id: string,
+    @Body('name') name?: unknown,
+    @Headers('authorization') authorization?: string
+  ) {
+    const user = await this.authService.getDashboardUser(authorization);
+    this.authService.requireScope(user, 'projects:read');
+    const keyName = typeof name === 'string' && name.trim() ? name.trim() : 'API setup';
+    const { project, writeKey } = await this.organizationsService.createSetupWriteKey(user.id, id, keyName, 'api');
+    return {
+      project: { id: project.id, name: project.name, organizationId: project.organizationId, organizationName: project.organizationName },
+      writeKey: { prefix: writeKey.prefix, value: writeKey.value }
+    };
+  }
+
+  /**
    * Renames an existing project.
    */
   @Throttle({ default: { limit: 20, ttl: 60_000 } })

@@ -33,6 +33,8 @@ const CONFIRMATIONS: Record<string, (args: JsonObject) => string | null> = {
     ].filter(Boolean);
     return changes.length ? `Update feature flag ${name(args, 'flagId')}: ${changes.join(', ')}? This changes what users see right away.` : null;
   },
+  setup_project: (args) =>
+    `Add a write key to ${typeof args.projectId === 'string' ? `TraceIQ project "${args.projectId}"` : 'your TraceIQ project'} so your assistant can install TraceIQ in this repo? Existing keys keep working.`,
   set_survey_status: (args) => `Set survey ${name(args, 'surveyId')} to "${String(args.status ?? '')}"? This changes whether users see it.`
 };
 
