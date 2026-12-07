@@ -6,6 +6,8 @@ import { AuthService } from '../../auth/auth.service';
 import { FlagsService } from '../../flags/flags.service';
 import { DashboardsService } from '../../dashboards/dashboards.service';
 import { SavedInsightsService } from '../../insights/saved-insights.service';
+import { FunnelsService } from '../../funnels/funnels.service';
+import { AnalyticsService } from '../../analytics/analytics.service';
 import { AiToolDefinition } from '../providers/ai-provider.interface';
 import { ToolExecutionContext } from '../tools/tool.interface';
 import { ASK_ACTION_TOOLS, ActionServices, AskActionTool } from './action-tools';
@@ -76,7 +78,13 @@ export class AskActionsService {
         return undefined;
       }
     };
-    return { flags: get(FlagsService), dashboards: get(DashboardsService), insights: get(SavedInsightsService) };
+    return {
+      flags: get(FlagsService),
+      dashboards: get(DashboardsService),
+      insights: get(SavedInsightsService),
+      funnels: get(FunnelsService),
+      analytics: get(AnalyticsService)
+    };
   }
 
   /**
