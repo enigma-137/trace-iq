@@ -8,7 +8,8 @@ import { DashboardDialog } from '../DashboardDialog';
 import { PageBanner } from '@/components/PageBanner';
 import { EmptyState } from '@/components/EmptyState';
 import { toast } from '@/lib/toast';
-import { AskYourAgentCard } from './AskYourAgentCard';
+import { AskYourAgentCard } from '../AskYourAgentCard';
+import { FLAG_AGENT_DESCRIPTION, FLAG_AGENT_EXAMPLES } from './agent-examples';
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -277,7 +278,14 @@ export function FlagManager({
         }}
       />
 
-      <AskYourAgentCard projectId={projectId} />
+      <AskYourAgentCard
+        dismissKey="traceiq_flags_agent_card_dismissed_v1"
+        description={FLAG_AGENT_DESCRIPTION}
+        examples={FLAG_AGENT_EXAMPLES}
+        surface="flags"
+        contextTitle="Feature flags"
+        projectId={projectId}
+      />
 
       {/* Summary Metrics Bar */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">

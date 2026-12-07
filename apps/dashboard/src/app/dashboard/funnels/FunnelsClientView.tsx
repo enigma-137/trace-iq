@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DashboardDialog } from '../DashboardDialog';
 import { FunnelForm } from './FunnelForm';
+import { AskYourAgentCard } from '../AskYourAgentCard';
+import { FUNNEL_AGENT_DESCRIPTION, FUNNEL_AGENT_EXAMPLES } from './agent-examples';
 import type { FunnelItem, FunnelResultsData, FunnelResultStep } from './page';
 
 interface FunnelsClientViewProps {
@@ -202,6 +204,14 @@ export function FunnelsClientView({ funnels, resultsMap, eventNames }: FunnelsCl
           </p>
         </div>
       </section>
+
+      <AskYourAgentCard
+        dismissKey="traceiq_funnels_agent_card_dismissed_v1"
+        description={FUNNEL_AGENT_DESCRIPTION}
+        examples={FUNNEL_AGENT_EXAMPLES}
+        surface="funnels"
+        contextTitle="Funnels"
+      />
 
       {/* Top 4 Summary Metric Cards (Featuring Solid Blue Cards) */}
       <section className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
