@@ -23,7 +23,9 @@ export function AskTraceIQDrawer() {
     error,
     submitQuestion,
     selectConversation,
-    startNewConversation
+    startNewConversation,
+    draftQuestion,
+    clearDraftQuestion
   } = useAskTraceIQ();
 
   const [input, setInput] = useState('');
@@ -36,6 +38,28 @@ export function AskTraceIQDrawer() {
       setTimeout(() => inputRef.current?.focus(), 100);
     }
   }, [isOpen]);
+
+  // A button elsewhere opened the chat with a question: put it in the box, cursor at the end.
+  useEffect(() => {
+    if (!isOpen || !draftQuestion) return;
+    setInput(draftQuestion);
+    clearDraftQuestion();
+    const timer = window.setTimeout(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, draftQuestion, clearDraftQuestion]);
+
+  // Grow the box with its text (up to about six lines) so a prefilled question is readable.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input, isOpen]);
 
   // Close after following a link from an answer, so the new page is visible.
   const pathname = usePathname();
