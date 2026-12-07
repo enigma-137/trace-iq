@@ -111,6 +111,30 @@ export class AskController {
     return result;
   }
 
+  /** Runs a change Ask TraceIQ proposed, for the user it was proposed to. */
+  @Post('actions/:id/confirm')
+  async confirmAction(
+    @Param('id') id: string,
+    @Body() body: { projectId?: string } = {},
+    @Headers('authorization') authorization?: string
+  ) {
+    const user = await this.auth.getDashboardUser(authorization);
+    this.auth.requireScope(user, 'analytics:read');
+    this.checkRateLimit(`${user.id}:actions`);
+    return { action: await this.askService.confirmAction(user, id, body?.projectId) };
+  }
+
+  @Post('actions/:id/cancel')
+  async cancelAction(
+    @Param('id') id: string,
+    @Body() body: { projectId?: string } = {},
+    @Headers('authorization') authorization?: string
+  ) {
+    const user = await this.auth.getDashboardUser(authorization);
+    this.auth.requireScope(user, 'analytics:read');
+    return { action: await this.askService.cancelAction(user, id, body?.projectId) };
+  }
+
   @Get('quota')
   async getQuota(
     @Headers('authorization') authorization?: string,

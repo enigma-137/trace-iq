@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAskTraceIQ, EvidenceItem } from './AskTraceIQContext';
 import { FormattedAiMessage } from './FormattedAiMessage';
+import { AskActionCard } from './AskActionCard';
 import AiBrain02Icon from '@hugeicons/core-free-icons/AiBrain02Icon';
 import { HugeiconsIcon } from '@hugeicons/react';
 
@@ -215,7 +216,7 @@ export function AskTraceIQDrawer() {
               </div>
               <h3 className="text-base font-semibold text-neutral-900 dark:text-white">What do you want to understand?</h3>
               <p className="mt-1 max-w-sm text-xs text-neutral-500 dark:text-neutral-400">
-                Ask TraceIQ will safely query funnels, errors, telemetry, feature flags, user journeys, and session replays, or show you how to use any TraceIQ feature.
+                Ask TraceIQ will safely query funnels, errors, telemetry, feature flags, user journeys, and session replays, or show you how to use any TraceIQ feature. It can also create feature flags, dashboards and insights for you, and asks you to confirm before changing who sees a feature.
               </p>
 
               <div className="mt-8 grid w-full max-w-md gap-2">
@@ -245,6 +246,14 @@ export function AskTraceIQDrawer() {
                   <div className="space-y-4">
                     <div className="space-y-3 rounded-2xl rounded-tl-sm border border-neutral-200 bg-neutral-50 p-4 text-sm leading-relaxed text-neutral-800 dark:border-neutral-800/90 dark:bg-neutral-900/70 dark:text-neutral-200">
                       <FormattedAiMessage content={m.content} />
+
+                      {m.actions && m.actions.length > 0 ? (
+                        <div className="space-y-2">
+                          {m.actions.map((action) => (
+                            <AskActionCard key={action.id} action={action} />
+                          ))}
+                        </div>
+                      ) : null}
 
                       {/* Evidence Section */}
                       {m.evidence && m.evidence.length > 0 ? (
