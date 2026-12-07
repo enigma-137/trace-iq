@@ -81,6 +81,20 @@ Or run directly with:
 npx traceiq-mcp-server
 ```
 
+### No token to copy if you use the TraceIQ CLI
+
+If you've run the setup wizard (`npx traceiq-cli`) or `npx traceiq-cli login` on this machine, the
+server uses that login. It's saved in `~/.traceiq/config.json` (or `TRACEIQ_CONFIG_DIR`), so you can
+leave `TRACEIQ_API_KEY` out:
+
+```json
+{ "mcpServers": { "traceiq": { "command": "npx", "args": ["-y", "traceiq-mcp-server"] } } }
+```
+
+The API URL and default project come from that login too; environment variables still override them.
+The setup wizard's login can only read data. For tools that make changes (flags, alerts, funnels, …),
+set `TRACEIQ_API_KEY` to a personal access token with the write scopes, or use the remote server.
+
 ---
 
 ## Configuration
@@ -98,8 +112,8 @@ TRACEIQ_DASHBOARD_URL=
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `TRACEIQ_API_KEY` | ✅ | Personal Access Token used to authenticate requests |
-| `TRACEIQ_API_URL` | No | TraceIQ API URL (defaults to `http://localhost:4000`) |
+| `TRACEIQ_API_KEY` | ✅ unless you're signed in with the TraceIQ CLI | Personal Access Token used to authenticate requests |
+| `TRACEIQ_API_URL` | No | TraceIQ API URL (defaults to the CLI login's API, else `http://localhost:4000`) |
 | `TRACEIQ_MCP_TIMEOUT_MS` | No | Request timeout in milliseconds |
 | `TRACEIQ_MCP_RETRIES` | No | Number of retries for transient failures |
 | `TRACEIQ_PROJECT_ID` | No | Project used when a tool call names none (otherwise the token's first project) |

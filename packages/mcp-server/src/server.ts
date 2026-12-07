@@ -21,7 +21,7 @@ import { WIDGET_URI } from './widget.js';
 
 const WIDGET_TOOLS = new Set(widgetTools);
 
-export const SERVER_VERSION = '0.8.1';
+export const SERVER_VERSION = '0.9.0';
 
 export const SERVER_INSTRUCTIONS = [
   'TraceIQ is product analytics plus API and error monitoring.',
@@ -126,7 +126,7 @@ export function describeError(error: unknown, tool: Tool, dashboardUrl = DASHBOA
   if (!(error instanceof ApiError)) return message;
   const tokens = `${dashboardUrl}/dashboard/settings`;
   if (error.status === 401) {
-    return `${message}\nTraceIQ did not accept the token. Check TRACEIQ_API_KEY, or create a new personal access token at ${tokens}.`;
+    return `${message}\nTraceIQ did not accept the token. Check TRACEIQ_API_KEY (or run "npx traceiq-cli login" again), or create a new personal access token at ${tokens}.`;
   }
   if (error.status === 403) {
     const scopes = tool.requiredScopes.length ? `${tool.name} needs the scopes: ${tool.requiredScopes.join(', ')}. ` : '';

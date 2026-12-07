@@ -1,12 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { HttpMethod, JsonObject, JsonValue } from './types.js';
 
-const API_KEY = process.env.TRACEIQ_API_KEY;
-const API_URL = (process.env.TRACEIQ_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+// `let`, so useCliLogin() can fill these in before the stdio server starts; importers see the update.
+let API_KEY = process.env.TRACEIQ_API_KEY;
+let API_URL = (process.env.TRACEIQ_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 /** Where "open in TraceIQ" links point. Defaults to the API host without its "api." prefix. */
-const DASHBOARD_URL = (process.env.TRACEIQ_DASHBOARD_URL ?? defaultDashboardUrl(API_URL)).replace(/\/$/, '');
+let DASHBOARD_URL = (process.env.TRACEIQ_DASHBOARD_URL ?? defaultDashboardUrl(API_URL)).replace(/\/$/, '');
 /** Project used when a tool call names none. Unset: the API picks the token's first project. */
-const DEFAULT_PROJECT_ID = process.env.TRACEIQ_PROJECT_ID?.trim() || undefined;
+let DEFAULT_PROJECT_ID = process.env.TRACEIQ_PROJECT_ID?.trim() || undefined;
 const DEFAULT_TIMEOUT_MS = Number(process.env.TRACEIQ_MCP_TIMEOUT_MS ?? 30_000);
 const DEFAULT_RETRIES = Number(process.env.TRACEIQ_MCP_RETRIES ?? 2);
 
@@ -169,9 +173,74 @@ function safeJson(text: string): JsonValue {
   }
 }
 
+/** What the TraceIQ CLI saves after `npx traceiq-cli` or `traceiq login` (see traceiq-cli's config.ts). */
+export interface CliLogin {
+  apiUrl?: string;
+  dashboardUrl?: string;
+  token?: string;
+  projectId?: string;
+}
+
+export function cliConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(env.TRACEIQ_CONFIG_DIR?.trim() || path.join(os.homedir(), '.traceiq'), 'config.json');
+}
+
+export function readCliLogin(env: NodeJS.ProcessEnv = process.env): CliLogin {
+  try {
+    const parsed = JSON.parse(readFileSync(cliConfigPath(env), 'utf8'));
+    return parsed && typeof parsed === 'object' ? (parsed as CliLogin) : {};
+  } catch {
+    return {};
+  }
+}
+
+export interface StdioCredentials {
+  apiKey?: string;
+  apiUrl: string;
+  dashboardUrl: string;
+  defaultProjectId?: string;
+  source: 'env' | 'cli-login' | 'none';
+}
+
+/**
+ * Credentials for the local (stdio) server. TRACEIQ_API_KEY wins; without it, the login the
+ * TraceIQ CLI saved is used, with its API and project, so nobody has to copy a token.
+ * Environment variables still override the API URL, dashboard and project.
+ */
+export function resolveStdioCredentials(env: NodeJS.ProcessEnv, login: CliLogin): StdioCredentials {
+  const envKey = env.TRACEIQ_API_KEY?.trim();
+  const fromLogin = !envKey && Boolean(login.token);
+  const apiUrl = (env.TRACEIQ_API_URL ?? (fromLogin ? login.apiUrl ?? 'https://api.traceiq.run' : 'http://localhost:4000')).replace(/\/$/, '');
+  return {
+    apiKey: envKey || (fromLogin ? login.token : undefined),
+    apiUrl,
+    dashboardUrl: (env.TRACEIQ_DASHBOARD_URL ?? (fromLogin ? login.dashboardUrl : undefined) ?? defaultDashboardUrl(apiUrl)).replace(/\/$/, ''),
+    defaultProjectId: env.TRACEIQ_PROJECT_ID?.trim() || (fromLogin ? login.projectId : undefined) || undefined,
+    source: envKey ? 'env' : fromLogin ? 'cli-login' : 'none'
+  };
+}
+
+/**
+ * Stdio only: falls back to the TraceIQ CLI's saved login when TRACEIQ_API_KEY is unset.
+ * The HTTP server never calls this; it uses each caller's own token.
+ */
+export function useCliLogin(env: NodeJS.ProcessEnv = process.env): StdioCredentials['source'] {
+  if (env.TRACEIQ_API_KEY?.trim()) return 'env';
+  const resolved = resolveStdioCredentials(env, readCliLogin(env));
+  if (resolved.source !== 'cli-login') return resolved.source;
+  API_KEY = resolved.apiKey;
+  API_URL = resolved.apiUrl;
+  DASHBOARD_URL = resolved.dashboardUrl;
+  DEFAULT_PROJECT_ID = resolved.defaultProjectId;
+  return resolved.source;
+}
+
 export function ensureConfigured(): void {
   if (!API_KEY) {
-    throw new Error('TRACEIQ_API_KEY must be set to a TraceIQ personal access token.');
+    throw new Error(
+      'No TraceIQ token. Run `npx traceiq-cli login` (or the setup wizard, `npx traceiq-cli`) once, ' +
+        'or set TRACEIQ_API_KEY to a personal access token.'
+    );
   }
 }
 
