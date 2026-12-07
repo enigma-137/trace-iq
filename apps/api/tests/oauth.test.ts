@@ -19,7 +19,8 @@ function fakeDatabase() {
       if (sql.includes('FROM oauth_clients')) return { rows: clients.has(values[0] as string) ? [clients.get(values[0] as string)] : [], rowCount: 1 };
       if (sql.includes('INSERT INTO oauth_authorization_codes')) {
         const [code_hash, client_id, user_id, redirect_uri, code_challenge, scopes] = values;
-        codes.set(code_hash as string, { client_id, user_id, redirect_uri, code_challenge, scopes, used: false, expired: false });
+        const setup_project_id = values[8] ?? null;
+        codes.set(code_hash as string, { client_id, user_id, redirect_uri, code_challenge, scopes, setup_project_id, used: false, expired: false });
         return { rows: [], rowCount: 1 };
       }
       if (sql.includes('DELETE FROM oauth_authorization_codes')) return { rows: [], rowCount: 0 };
@@ -43,7 +44,19 @@ function setup() {
       return { token: 'tiq_pat_issued' };
     }
   };
-  return { db, issued, oauth: new OAuthService(db as never, tokens as never) };
+  const writeKeys: { userId: string; projectId: string }[] = [];
+  const project = (projectId: string) => ({ id: projectId, name: 'Web app', organizationId: 'org_1', organizationName: 'Acme' });
+  const organizations = {
+    async findSetupProject(userId: string, projectId: string) {
+      if (projectId !== 'proj_1') throw new Error('Only owners and admins can create write keys for this project.');
+      return project(projectId);
+    },
+    async createSetupWriteKey(userId: string, projectId: string) {
+      writeKeys.push({ userId, projectId });
+      return { project: project(projectId), writeKey: { prefix: 'trq_live_abcdefg', value: 'trq_live_abcdefghijklmnop' } };
+    }
+  };
+  return { db, issued, writeKeys, oauth: new OAuthService(db as never, tokens as never, organizations as never) };
 }
 
 function pkce() {
@@ -158,6 +171,43 @@ describe('OAuthService', () => {
 
     const denied = await oauth.deny({ clientId: client.client_id, state: 's' });
     expect(new URL(denied.redirectUrl).searchParams.get('error')).toBe('access_denied');
+  });
+
+  it('creates a write key for the project picked during CLI setup', async () => {
+    const { oauth, writeKeys } = setup();
+    const client = await registered(oauth, 'http://127.0.0.1/callback');
+    const { verifier, challenge } = pkce();
+    const redirectUri = 'http://127.0.0.1:51234/callback';
+    const base = { clientId: client.client_id, redirectUri, codeChallenge: challenge, intent: 'sdk_setup' };
+
+    await expect(oauth.approve('user_1', base)).rejects.toMatchObject({ error: 'invalid_request' });
+    await expect(oauth.approve('user_1', { ...base, projectId: 'proj_other' })).rejects.toThrow('owners and admins');
+    expect(writeKeys).toHaveLength(0);
+
+    const { redirectUrl } = await oauth.approve('user_1', { ...base, projectId: 'proj_1' });
+    // Nothing is created until the code is exchanged.
+    expect(writeKeys).toHaveLength(0);
+    const code = new URL(redirectUrl).searchParams.get('code');
+    const token = await oauth.exchangeCode({ grant_type: 'authorization_code', code, client_id: client.client_id, redirect_uri: redirectUri, code_verifier: verifier });
+    expect(token.traceiq_setup).toEqual({
+      project_id: 'proj_1',
+      project_name: 'Web app',
+      organization_id: 'org_1',
+      organization_name: 'Acme',
+      write_key: 'trq_live_abcdefghijklmnop'
+    });
+    expect(writeKeys).toEqual([{ userId: 'user_1', projectId: 'proj_1' }]);
+  });
+
+  it('returns no write key for an ordinary MCP sign-in', async () => {
+    const { oauth, writeKeys } = setup();
+    const client = await registered(oauth);
+    const { verifier, challenge } = pkce();
+    const { redirectUrl } = await oauth.approve('user_1', { clientId: client.client_id, codeChallenge: challenge, projectId: 'proj_1' });
+    const code = new URL(redirectUrl).searchParams.get('code');
+    const token = await oauth.exchangeCode({ grant_type: 'authorization_code', code, client_id: client.client_id, code_verifier: verifier });
+    expect(token).not.toHaveProperty('traceiq_setup');
+    expect(writeKeys).toHaveLength(0);
   });
 
   it('validates registrations', async () => {

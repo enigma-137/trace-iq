@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { AuthService } from '../auth/auth.service';
 import { MCP_READ_SCOPES, MCP_WRITE_SCOPES } from '../auth/scopes';
 import { OAuthError, authorizationServerMetadata, withParams } from './oauth.logic';
-import { AuthorizeParams, OAuthService } from './oauth.service';
+import { AuthorizeParams, OAuthService, SDK_SETUP_INTENT } from './oauth.service';
 
 /** Public base URL of this API, which is also the OAuth issuer. */
 export function issuerUrl(request: Request): string {
@@ -38,7 +38,8 @@ function authorizeParams(source: Record<string, unknown>): AuthorizeParams {
     codeChallengeMethod: source.code_challenge_method ?? source.codeChallengeMethod,
     scope: source.scope,
     state: source.state,
-    resource: source.resource
+    resource: source.resource,
+    intent: source.intent
   };
 }
 
@@ -73,7 +74,7 @@ export class OAuthController {
         return;
       }
       const consent = new URL(`${dashboardUrl()}/dashboard/connect`);
-      for (const key of ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource']) {
+      for (const key of ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'scope', 'state', 'resource', 'intent', 'project_id']) {
         if (typeof query[key] === 'string') consent.searchParams.set(key, query[key] as string);
       }
       if (!consent.searchParams.has('redirect_uri')) consent.searchParams.set('redirect_uri', redirectUri);
@@ -119,7 +120,8 @@ export class OAuthConsentController {
       redirectUri,
       error: error ? error.description : null,
       readScopes: MCP_READ_SCOPES,
-      writeScopes: MCP_WRITE_SCOPES
+      writeScopes: MCP_WRITE_SCOPES,
+      setup: query.intent === SDK_SETUP_INTENT
     };
   }
 
@@ -132,7 +134,7 @@ export class OAuthConsentController {
     this.authService.requireStepUpIfEnrolled(user);
     await this.authService.requireRole(user, ['owner', 'admin']);
     try {
-      return await this.oauth.approve(user.id, { ...authorizeParams(body), allowWrites: body.allowWrites });
+      return await this.oauth.approve(user.id, { ...authorizeParams(body), allowWrites: body.allowWrites, projectId: body.projectId });
     } catch (error) {
       throw error instanceof OAuthError ? new HttpException(error.description, 400) : error;
     }

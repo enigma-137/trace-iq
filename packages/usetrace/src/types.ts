@@ -149,6 +149,8 @@ export interface CliOptions {
   dryRun?: boolean;
   skipVerify?: boolean;
   probe?: boolean;
+  /** Print the browser sign-in link instead of opening it. */
+  noBrowser?: boolean;
   timeout?: number;
   cwd?: string;
 }
