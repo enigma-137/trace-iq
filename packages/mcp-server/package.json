@@ -16,6 +16,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
+    "traceiq-mcp-server": "dist/index.js",
     "traceiq-mcp": "dist/index.js",
     "traceiq-mcp-http": "dist/http.js"
   },
