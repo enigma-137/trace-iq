@@ -12,6 +12,11 @@ const name = (args: JsonObject, key: string) => (typeof args[key] === 'string' ?
 const rollout = (args: JsonObject) => (typeof args.rolloutPercentage === 'number' ? Math.round(args.rolloutPercentage) : null);
 
 const CONFIRMATIONS: Record<string, (args: JsonObject) => string | null> = {
+  update_funnel: (args) => {
+    if (!Array.isArray(args.steps)) return null;
+    const steps = args.steps.map((step) => (typeof step === 'string' ? step : String((step as JsonObject)?.label ?? (step as JsonObject)?.eventName ?? '?')));
+    return `Replace the steps of funnel ${name(args, 'funnelId')} with ${steps.join(' → ')}? Everyone on the project sees the new steps.`;
+  },
   delete_funnel: (args) => `Delete funnel ${name(args, 'funnelId')}? Its saved definition is removed for everyone on the project.`,
   delete_alert: (args) => `Delete alert ${name(args, 'alertId')}? It stops notifying anyone.`,
   delete_cohort: (args) => `Delete cohort ${name(args, 'cohortId')}? Insights and flags that use it lose it.`,
