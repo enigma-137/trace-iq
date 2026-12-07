@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- The local (stdio) server uses your TraceIQ CLI login when `TRACEIQ_API_KEY` is not set, so after
+  `npx traceiq-cli` or `traceiq login` there is no token to copy. It also takes the login's API URL and
+  project; `TRACEIQ_API_URL`, `TRACEIQ_DASHBOARD_URL` and `TRACEIQ_PROJECT_ID` still override them. The
+  hosted server is unchanged: it only uses each caller's own token.
+
 ## 0.8.1
 
 - The package now declares its license (MIT), so npm shows it.
