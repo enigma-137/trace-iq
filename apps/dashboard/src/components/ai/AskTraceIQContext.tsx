@@ -15,11 +15,25 @@ export interface EvidenceItem {
   data?: Record<string, unknown>;
 }
 
+/** A change Ask TraceIQ made, or proposed and is waiting on Confirm for. */
+export interface AskAction {
+  id: string;
+  tool: string;
+  title: string;
+  details: string[];
+  status: 'pending' | 'running' | 'executed' | 'failed' | 'cancelled';
+  resultSummary: string | null;
+  resultUrl: string | null;
+  error: string | null;
+  expiresAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   evidence?: EvidenceItem[];
+  actions?: AskAction[];
   suggestedFollowups?: string[];
   createdAt?: string;
 }
@@ -63,6 +77,8 @@ interface AskTraceIQContextValue {
   selectConversation: (id: string) => Promise<void>;
   startNewConversation: () => void;
   refreshQuota: () => Promise<void>;
+  /** Confirms or cancels a proposed action; resolves with the updated action, or null on error. */
+  decideAction: (actionId: string, decision: 'confirm' | 'cancel') => Promise<AskAction | null>;
 }
 
 const AskTraceIQContext = createContext<AskTraceIQContextValue | null>(null);
@@ -270,6 +286,7 @@ export function AskTraceIQProvider({
           role: 'assistant',
           content: result.answer,
           evidence: result.evidence || [],
+          actions: result.actions || [],
           suggestedFollowups: result.suggestedFollowups || [],
           createdAt: new Date().toISOString()
         };
@@ -295,6 +312,37 @@ export function AskTraceIQProvider({
     ]
   );
 
+  const decideAction = useCallback(
+    async (actionId: string, decision: 'confirm' | 'cancel'): Promise<AskAction | null> => {
+      setError(null);
+      const token = await getSessionToken();
+      if (!token) {
+        setError('Your session expired. Please log in again.');
+        return null;
+      }
+      try {
+        const res = await fetch(`${apiBaseUrl}/v1/dashboard/ai/actions/${encodeURIComponent(actionId)}/${decision}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId: projectId || undefined })
+        });
+        if (!res.ok) {
+          setError(await readApiError(res));
+          return null;
+        }
+        const { action } = (await res.json()) as { action: AskAction };
+        setMessages((prev) =>
+          prev.map((m) => (m.actions?.some((a) => a.id === action.id) ? { ...m, actions: m.actions.map((a) => (a.id === action.id ? action : a)) } : m))
+        );
+        return action;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not reach TraceIQ.');
+        return null;
+      }
+    },
+    [getSessionToken, projectId]
+  );
+
   const value = useMemo(
     () => ({
       isOpen,
@@ -312,7 +360,8 @@ export function AskTraceIQProvider({
       submitQuestion,
       selectConversation,
       startNewConversation,
-      refreshQuota
+      refreshQuota,
+      decideAction
     }),
     [
       isOpen,
@@ -330,7 +379,8 @@ export function AskTraceIQProvider({
       submitQuestion,
       selectConversation,
       startNewConversation,
-      refreshQuota
+      refreshQuota,
+      decideAction
     ]
   );
 

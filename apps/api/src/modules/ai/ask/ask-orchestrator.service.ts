@@ -1,4 +1,4 @@
-import { Injectable, Logger, RequestTimeoutException } from '@nestjs/common';
+import { Injectable, Logger, Optional, RequestTimeoutException } from '@nestjs/common';
 import { CencoriProvider } from '../providers/cencori.provider';
 import { AiModelPolicyService } from '../models/ai-model-policy.service';
 import { AiRunsService } from '../usage/ai-runs.service';
@@ -7,6 +7,7 @@ import { EvidenceItem, ToolExecutionContext } from '../tools/tool.interface';
 import { PROMPT_REGISTRY } from '../prompts/prompt-registry';
 import { AiChatMessage } from '../providers/ai-provider.interface';
 import { FindingItem } from './conversation.service';
+import { AskAction, AskActionsService } from './ask-actions.service';
 
 export interface OrchestrationOptions {
   investigationId: string;
@@ -20,6 +21,12 @@ export interface OrchestrationOptions {
   };
   /** 'chat' is for a phone chat (Telegram): short, plain sentences, no tables. */
   style?: 'chat';
+  /**
+   * Lets the assistant create and change things (flags, dashboards, insights). Only for the
+   * dashboard chat, which can show a Confirm button; phone chats stay read-only.
+   */
+  allowActions?: boolean;
+  conversationId?: string;
   onProgress?: (event: { step: string; tool?: string; status: 'running' | 'completed' | 'failed' }) => void;
 }
 
@@ -31,9 +38,22 @@ export const CHAT_STYLE_NOTE = `This answer will be read in a Telegram chat on a
 - Do not add a suggested-questions section.
 - Keep the whole answer under about 120 words.`;
 
+/** Added when the dashboard chat may create and change things. */
+export const ACTIONS_ENABLED_NOTE = `ACTIONS: In this chat you can also make changes with the action tools: create_feature_flag, update_feature_flag, create_dashboard, add_dashboard_widget, save_insight, and run_insight_query for ad-hoc charts.
+- Only make a change the user asked for in this conversation. Never change something on your own initiative because of what the data shows; suggest it instead.
+- If a detail is missing and has no sensible default (e.g. which flag, what rollout), ask one short question instead of guessing.
+- Some changes (turning a flag on or off, rollout and targeting changes) wait for the user: a Confirm button appears under your answer. Then say what will change and ask them to click Confirm. Never say it is done until a tool result says "done".
+- After a change, say in one or two sentences what changed and link the page from the tool result as a markdown link. Skip OBSERVED / CORRELATED / HYPOTHESIS for action replies.
+- You cannot delete anything, share dashboards publicly, or change replay privacy settings: point the user to the dashboard page for those.`;
+
+/** Added when changes are not possible here (phone chats). */
+export const ACTIONS_DISABLED_NOTE = `ACTIONS: In this chat you cannot create or change anything. If asked to, say so briefly and point to the dashboard page where they can do it, or suggest asking in the Ask TraceIQ panel in the dashboard.`;
+
 export interface OrchestrationResult {
   answer: string;
   evidence: EvidenceItem[];
+  /** Changes made, or waiting for Confirm, during this answer. */
+  actions: AskAction[];
   findings: FindingItem[];
   suggestedFollowups: string[];
   toolCallsCount: number;
@@ -54,7 +74,8 @@ export class AskOrchestratorService {
     private readonly provider: CencoriProvider,
     private readonly modelPolicy: AiModelPolicyService,
     private readonly aiRuns: AiRunsService,
-    private readonly toolRegistry: ToolRegistryService
+    private readonly toolRegistry: ToolRegistryService,
+    @Optional() private readonly actions?: AskActionsService
   ) {}
 
   async runInvestigation(options: OrchestrationOptions): Promise<OrchestrationResult> {
@@ -72,12 +93,17 @@ export class AskOrchestratorService {
 
   private async executeInvestigation(options: OrchestrationOptions): Promise<OrchestrationResult> {
     const { investigationId, context, question, conversationHistory = [], attachedContext, style, onProgress } = options;
+    const actionsEnabled = Boolean(options.allowActions && this.actions);
     const model = this.modelPolicy.getModelForCapability('assistant');
     const promptDef = PROMPT_REGISTRY.askTraceIq;
     const promptVersion = promptDef.version;
 
-    const toolDefinitions = this.toolRegistry.getToolDefinitionsForAi();
+    const toolDefinitions = [
+      ...this.toolRegistry.getToolDefinitionsForAi(),
+      ...(actionsEnabled ? this.actions!.getToolDefinitionsForAi() : [])
+    ];
     const collectedEvidence: EvidenceItem[] = [];
+    const collectedActions: AskAction[] = [];
     let totalToolCalls = 0;
     let totalToolDataBytes = 0;
 
@@ -87,6 +113,7 @@ export class AskOrchestratorService {
     ];
 
     if (style === 'chat') messages.push({ role: 'system', content: CHAT_STYLE_NOTE });
+    messages.push({ role: 'system', content: actionsEnabled ? ACTIONS_ENABLED_NOTE : ACTIONS_DISABLED_NOTE });
 
     // If there is contextual attachment, provide it as a system note
     if (attachedContext && (attachedContext.surface || attachedContext.entityId)) {
@@ -181,17 +208,25 @@ export class AskOrchestratorService {
 
           const toolName = toolCall.function.name;
           onProgress?.({
-            step: `Inspecting ${toolName.replace(/^get_|^list_/, '').replace(/_/g, ' ')}`,
+            step: actionsEnabled && this.actions!.isActionTool(toolName)
+              ? `Working on: ${toolName.replace(/_/g, ' ')}`
+              : `Inspecting ${toolName.replace(/^get_|^list_/, '').replace(/_/g, ' ')}`,
             tool: toolName,
             status: 'running'
           });
 
           // Always enforce authoritative tenancy context (ignoring hallucinated model arguments)
-          const executionResult = await this.toolRegistry.executeTool(
-            toolName,
-            context,
-            toolCall.function.arguments
-          );
+          let executionResult;
+          if (actionsEnabled && this.actions!.isActionTool(toolName)) {
+            const handled = await this.actions!.handleToolCall(toolName, context, toolCall.function.arguments, {
+              conversationId: options.conversationId,
+              investigationId
+            });
+            if (handled.action) collectedActions.push(handled.action);
+            executionResult = { success: handled.success, summary: handled.summary, data: handled.modelContent, evidence: [] as EvidenceItem[] };
+          } else {
+            executionResult = await this.toolRegistry.executeTool(toolName, context, toolCall.function.arguments);
+          }
 
           if (executionResult.evidence && executionResult.evidence.length > 0) {
             collectedEvidence.push(...executionResult.evidence);
@@ -272,6 +307,7 @@ export class AskOrchestratorService {
     return {
       answer: cleanAnswer,
       evidence: uniqueEvidence,
+      actions: collectedActions,
       findings,
       suggestedFollowups,
       toolCallsCount: totalToolCalls,

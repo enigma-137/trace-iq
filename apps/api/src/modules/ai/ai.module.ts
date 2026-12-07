@@ -18,6 +18,7 @@ import { AskController } from './ask/ask.controller';
 import { AskService } from './ask/ask.service';
 import { AskOrchestratorService } from './ask/ask-orchestrator.service';
 import { ConversationService } from './ask/conversation.service';
+import { AskActionsService } from './ask/ask-actions.service';
 import { ToolRegistryService } from './tools/tool-registry.service';
 import { CencoriProvider } from './providers/cencori.provider';
 import { AiModelPolicyService } from './models/ai-model-policy.service';
@@ -47,6 +48,7 @@ import { AiRunsService } from './usage/ai-runs.service';
     AskService,
     AskOrchestratorService,
     ConversationService,
+    AskActionsService,
     ToolRegistryService,
     CencoriProvider,
     AiModelPolicyService,

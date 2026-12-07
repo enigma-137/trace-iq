@@ -15,6 +15,8 @@ import { AskOrchestratorService } from './ask-orchestrator.service';
 import { ConversationService, FindingItem } from './conversation.service';
 import { EvidenceItem } from '../tools/tool.interface';
 import { AiModelPolicyService } from '../models/ai-model-policy.service';
+import { AskAction, AskActionsService } from './ask-actions.service';
+import { ToolExecutionContext } from '../tools/tool.interface';
 
 export interface AskTraceIQRequest {
   question: string;
@@ -35,6 +37,8 @@ export interface AskTraceIQResponse {
   investigationId: string;
   answer: string;
   evidence: EvidenceItem[];
+  /** Changes made, or waiting for Confirm, during this answer. */
+  actions: AskAction[];
   findings?: FindingItem[];
   suggestedFollowups: string[];
   usageCharged: boolean;
@@ -60,7 +64,8 @@ export class AskService {
     @Optional() private readonly projects?: ProjectsService,
     @Optional() private readonly entitlements?: EntitlementService,
     @Optional() private readonly usage?: UsageService,
-    @Optional() private readonly database?: DatabaseService
+    @Optional() private readonly database?: DatabaseService,
+    @Optional() private readonly actions?: AskActionsService
   ) {}
 
   async ask(
@@ -98,6 +103,7 @@ export class AskService {
           investigationId: existing.id,
           answer: lastAssistantMsg?.content || 'Completed investigation.',
           evidence: existing.evidence,
+          actions: [],
           findings: existing.findings,
           suggestedFollowups: existing.suggestedFollowups,
           usageCharged: existing.usageCharged,
@@ -147,6 +153,7 @@ export class AskService {
             investigationId: current.id,
             answer: lastAssistantMsg?.content || 'Completed investigation.',
             evidence: current.evidence,
+            actions: [],
             findings: current.findings,
             suggestedFollowups: current.suggestedFollowups,
             usageCharged: current.usageCharged,
@@ -204,6 +211,8 @@ export class AskService {
         conversationHistory: history,
         attachedContext: sanitizedAttachedContext,
         style: request.source === 'telegram' ? 'chat' : undefined,
+        allowActions: (request.source ?? 'dashboard') === 'dashboard',
+        conversationId: conversation.id,
         onProgress
       });
     } catch (err: any) {
@@ -269,6 +278,7 @@ export class AskService {
       investigationId: investigation.id,
       answer: result.answer,
       evidence: result.evidence,
+      actions: result.actions ?? [],
       findings: result.findings,
       suggestedFollowups: result.suggestedFollowups,
       usageCharged,
@@ -356,14 +366,32 @@ export class AskService {
   }
 
   async getConversation(user: DashboardUser, conversationId: string, projectId?: string) {
-    let resolvedProjectId = projectId || 'default_project';
-    let organizationId = 'default_org';
-    if (this.projects) {
-      const project = await this.projects.requireActiveProject(user, projectId);
-      resolvedProjectId = project.id;
-      organizationId = project.organizationId;
-    }
-    return this.conversations.getConversationMessages(conversationId, organizationId, resolvedProjectId);
+    const ctx = await this.toolContext(user, projectId);
+    const messages = await this.conversations.getConversationMessages(conversationId, ctx.organizationId, ctx.projectId);
+    if (!this.actions || messages.length === 0) return messages;
+    // Attach each action card to the answer it came with.
+    const actions = await this.actions.listForConversation(ctx, conversationId);
+    return messages.map((message) =>
+      message.role === 'assistant' && message.investigationId
+        ? { ...message, actions: actions.filter((a) => a.investigationId === message.investigationId) }
+        : message
+    );
+  }
+
+  async confirmAction(user: DashboardUser, actionId: string, projectId?: string): Promise<AskAction> {
+    if (!this.actions) throw new ServiceUnavailableException('Ask TraceIQ actions are not available.');
+    return this.actions.confirm(await this.toolContext(user, projectId), actionId);
+  }
+
+  async cancelAction(user: DashboardUser, actionId: string, projectId?: string): Promise<AskAction> {
+    if (!this.actions) throw new ServiceUnavailableException('Ask TraceIQ actions are not available.');
+    return this.actions.cancel(await this.toolContext(user, projectId), actionId);
+  }
+
+  private async toolContext(user: DashboardUser, projectId?: string): Promise<ToolExecutionContext> {
+    if (!this.projects) return { user, organizationId: 'default_org', projectId: projectId || 'default_project' };
+    const project = await this.projects.requireActiveProject(user, projectId);
+    return { user, organizationId: project.organizationId, projectId: project.id };
   }
 }
 
