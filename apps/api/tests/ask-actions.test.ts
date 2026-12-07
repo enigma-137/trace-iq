@@ -12,6 +12,8 @@ import { AuthService, DashboardUser } from '../src/modules/auth/auth.service';
 import { FlagsService } from '../src/modules/flags/flags.service';
 import { DashboardsService } from '../src/modules/dashboards/dashboards.service';
 import { SavedInsightsService } from '../src/modules/insights/saved-insights.service';
+import { FunnelsService } from '../src/modules/funnels/funnels.service';
+import { AnalyticsService } from '../src/modules/analytics/analytics.service';
 import { DatabaseService } from '../src/database/database.service';
 import { empty, mockDatabase, rows } from './helpers/mock-db';
 
@@ -361,5 +363,100 @@ describe('Ask TraceIQ orchestrator with actions', () => {
     expect(result.actions).toEqual([]);
     expect(table).toHaveLength(0);
     expect(flags.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask TraceIQ funnel actions', () => {
+  let table: StoredAction[];
+  let funnels: { list: ReturnType<typeof vi.fn>; getFunnel: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  let service: AskActionsService;
+
+  beforeEach(() => {
+    const store = actionsTable();
+    table = store.table;
+    funnels = {
+      list: vi.fn().mockResolvedValue({ funnels: [{ id: 'fnl_1', name: 'Signup', stepCount: 2 }] }),
+      getFunnel: vi.fn().mockResolvedValue({
+        id: 'fnl_1',
+        name: 'Signup',
+        stepCount: 2,
+        steps: [
+          { order: 0, eventName: 'signup_started', label: null },
+          { order: 1, eventName: 'signup_completed', label: 'Done' }
+        ]
+      }),
+      create: vi.fn().mockResolvedValue({ id: 'fnl_new', name: 'Checkout', stepCount: 3 }),
+      update: vi.fn().mockResolvedValue({ id: 'fnl_1', name: 'Signup v2', stepCount: 2 })
+    };
+    const analytics = {
+      listEventNames: vi.fn().mockResolvedValue({
+        eventNames: ['cart_viewed', 'checkout_started', 'purchase', 'signup_started', 'signup_completed'].map((eventName) => ({ eventName, total: 10, actors: 5 }))
+      })
+    };
+    const registry = new Map<unknown, unknown>([
+      [FunnelsService, funnels],
+      [AnalyticsService, analytics]
+    ]);
+    service = new AskActionsService(store.db as unknown as DatabaseService, auth, { get: (t: unknown) => registry.get(t) } as unknown as ModuleRef);
+  });
+
+  it('creates a funnel straight away from real events, with labels kept', async () => {
+    const result = await service.handleToolCall(
+      'create_funnel',
+      ctxFor(alice),
+      { name: 'Checkout', steps: ['cart_viewed', { eventName: 'checkout_started', label: 'Started checkout' }, 'purchase'] },
+      {}
+    );
+    expect(result.action?.status).toBe('executed');
+    expect(result.action?.details).toEqual(['Steps: cart_viewed → Started checkout → purchase']);
+    expect(result.action?.resultUrl).toBe('/dashboard/funnels/fnl_new');
+    expect(funnels.create).toHaveBeenCalledWith(alice, {
+      name: 'Checkout',
+      steps: [{ eventName: 'cart_viewed' }, { eventName: 'checkout_started', label: 'Started checkout' }, { eventName: 'purchase' }],
+      projectId: 'proj_1'
+    });
+  });
+
+  it('refuses steps for events that were never tracked, and too few steps', async () => {
+    const typo = await service.handleToolCall('create_funnel', ctxFor(alice), { name: 'Checkout', steps: ['cart_viewed', 'purchse'] }, {});
+    expect(typo.success).toBe(false);
+    expect(typo.summary).toContain('purchse');
+    const short = await service.handleToolCall('create_funnel', ctxFor(alice), { name: 'One', steps: ['purchase'] }, {});
+    expect(short.success).toBe(false);
+    expect(funnels.create).not.toHaveBeenCalled();
+    expect(table).toHaveLength(0);
+  });
+
+  it('renames straight away, keeping the steps', async () => {
+    const result = await service.handleToolCall('update_funnel', ctxFor(alice), { funnel: 'signup', name: 'Signup v2' }, {});
+    expect(result.action?.status).toBe('executed');
+    expect(funnels.update).toHaveBeenCalledWith(alice, 'fnl_1', {
+      name: 'Signup v2',
+      steps: [{ eventName: 'signup_started' }, { eventName: 'signup_completed', label: 'Done' }],
+      projectId: 'proj_1'
+    });
+  });
+
+  it('waits for Confirm before replacing steps, and shows before and after', async () => {
+    const result = await service.handleToolCall(
+      'update_funnel',
+      ctxFor(alice),
+      { funnel: 'fnl_1', steps: ['signup_started', 'signup_completed', 'purchase'] },
+      {}
+    );
+    expect(result.action?.status).toBe('pending');
+    expect(result.action?.details).toEqual(['Before: signup_started → Done', 'After: signup_started → signup_completed → purchase']);
+    expect(funnels.update).not.toHaveBeenCalled();
+
+    const confirmed = await service.confirm(ctxFor(alice), result.action!.id);
+    expect(confirmed.status).toBe('executed');
+    expect(funnels.update).toHaveBeenCalledWith(alice, 'fnl_1', expect.objectContaining({ name: 'Signup' }));
+  });
+
+  it('lists event names for the model without an action card', async () => {
+    const result = await service.handleToolCall('list_event_names', ctxFor(alice), {}, {});
+    expect(result.success).toBe(true);
+    expect(result.action).toBeUndefined();
+    expect((result.modelContent as { eventNames: unknown[] }).eventNames).toHaveLength(5);
   });
 });

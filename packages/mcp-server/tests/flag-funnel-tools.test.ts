@@ -108,20 +108,63 @@ describe('update_feature_flag', () => {
   });
 });
 
+const TRACKED = ['signup_started', 'email_verified', 'cart', 'paid', 'a', 'b'].map((eventName) => ({ eventName, total: 1, actors: 1 }));
+
+/** Like stubApi, but answers the event-names lookup with `tracked` (or a status code). */
+function stubFunnelApi(getBody: unknown = {}, tracked: unknown = { eventNames: TRACKED }) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: URL | string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const url = new URL(String(input));
+      calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.pathname.endsWith('/insights/event-names')) {
+        return typeof tracked === 'number' ? new Response('{}', { status: tracked }) : new Response(JSON.stringify(tracked), { status: 200 });
+      }
+      return new Response(JSON.stringify(method === 'GET' ? getBody : { ok: true }), { status: 200 });
+    })
+  );
+  return calls;
+}
+
+const writes = (calls: Call[]) => calls.filter((c) => !c.url.pathname.endsWith('/insights/event-names'));
+
 describe('funnels', () => {
   it('creates a funnel with plain and labelled steps', async () => {
-    const calls = stubApi();
+    const calls = stubFunnelApi();
     await call('create_funnel', { name: 'Signup', steps: ['signup_started', { eventName: 'email_verified', label: 'Verified' }] });
-    expect(calls[0].body).toEqual({ name: 'Signup', steps: ['signup_started', { eventName: 'email_verified', label: 'Verified' }] });
+    expect(writes(calls)[0].body).toEqual({ name: 'Signup', steps: ['signup_started', { eventName: 'email_verified', label: 'Verified' }] });
   });
 
   it('rejects a malformed step', async () => {
-    stubApi();
+    stubFunnelApi();
     await expect(call('create_funnel', { name: 'x', steps: ['a', { label: 'no event' }] })).rejects.toThrow(/Step 2/);
   });
 
-  it('renames a funnel and keeps its saved steps in order', async () => {
-    const calls = stubApi({
+  it('refuses steps for events never tracked, naming them, and saves nothing', async () => {
+    const calls = stubFunnelApi();
+    await expect(call('create_funnel', { name: 'Signup', steps: ['signup_started', 'sigup_done'] })).rejects.toThrow(
+      /never been tracked in this project: sigup_done/
+    );
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('allows untracked events when asked, for features not shipped yet', async () => {
+    const calls = stubFunnelApi();
+    await call('create_funnel', { name: 'Upcoming', steps: ['signup_started', 'new_thing'], allowUntrackedEvents: true });
+    expect(calls.map((c) => c.method)).toEqual(['POST']);
+    expect(calls[0].body).toEqual({ name: 'Upcoming', steps: ['signup_started', 'new_thing'] });
+  });
+
+  it('still creates the funnel when the event list cannot be read', async () => {
+    const calls = stubFunnelApi({}, 403);
+    await call('create_funnel', { name: 'Signup', steps: ['x', 'y'] });
+    expect(writes(calls).map((c) => c.method)).toEqual(['POST']);
+  });
+
+  it('renames a funnel and keeps its saved steps in order, without checking events', async () => {
+    const calls = stubFunnelApi({
       id: 'fnl_1',
       name: 'Old',
       steps: [
@@ -135,14 +178,27 @@ describe('funnels', () => {
   });
 
   it('replaces steps and keeps the saved name', async () => {
-    const calls = stubApi({ id: 'fnl_1', name: 'Checkout', steps: [] });
+    const calls = stubFunnelApi({ id: 'fnl_1', name: 'Checkout', steps: [] });
     await call('update_funnel', { funnelId: 'fnl_1', steps: ['a', 'b'] });
-    expect(calls[1].body).toEqual({ name: 'Checkout', steps: ['a', 'b'] });
+    expect(writes(calls)[1].body).toEqual({ name: 'Checkout', steps: ['a', 'b'] });
   });
 
-  it('skips the lookup when both are given', async () => {
-    const calls = stubApi();
+  it('refuses replacement steps for events never tracked', async () => {
+    const calls = stubFunnelApi({ id: 'fnl_1', name: 'Checkout', steps: [] });
+    await expect(call('update_funnel', { funnelId: 'fnl_1', steps: ['a', 'typo'] })).rejects.toThrow(/typo/);
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('skips the funnel lookup when both are given', async () => {
+    const calls = stubFunnelApi();
     await call('update_funnel', { funnelId: 'fnl_1', name: 'N', steps: ['a', 'b'] });
-    expect(calls.map((c) => c.method)).toEqual(['PUT']);
+    expect(writes(calls).map((c) => c.method)).toEqual(['PUT']);
+  });
+
+  it('asks to confirm replacing steps, not a rename', () => {
+    expect(confirmationMessage('update_funnel', { funnelId: 'fnl_1', name: 'Renamed' })).toBeNull();
+    expect(confirmationMessage('update_funnel', { funnelId: 'fnl_1', steps: ['cart', { eventName: 'paid', label: 'Paid' }] })).toBe(
+      'Replace the steps of funnel "fnl_1" with cart → Paid? Everyone on the project sees the new steps.'
+    );
   });
 });

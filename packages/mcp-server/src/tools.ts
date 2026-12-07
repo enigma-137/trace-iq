@@ -20,6 +20,40 @@ function funnelSteps(value: JsonValue | undefined): JsonValue[] {
   });
 }
 
+const ALLOW_UNTRACKED = {
+  type: 'boolean' as const,
+  description: 'Allow steps for events the project has not tracked yet (e.g. a feature that has not shipped). Default false.',
+  default: false
+};
+
+/**
+ * Event names among the steps that the project has never tracked, so a typo doesn't save a funnel
+ * that always shows zero. Returns [] when the list can't be read (e.g. a token without insights:read).
+ */
+async function untrackedEvents(steps: JsonValue[], projectId?: string): Promise<string[]> {
+  let known: Set<string>;
+  try {
+    const result = (await request('GET', '/v1/dashboard/insights/event-names', { query: withProject(projectId) })) as JsonObject;
+    if (!Array.isArray(result?.eventNames)) return [];
+    known = new Set((result.eventNames as JsonObject[]).map((e) => String(e.eventName)));
+  } catch {
+    return [];
+  }
+  const names = steps.map((step) => (typeof step === 'string' ? step : String((step as JsonObject).eventName)));
+  return [...new Set(names.filter((n) => !known.has(n)))];
+}
+
+async function checkTracked(steps: JsonValue[], args: JsonObject) {
+  if (args.allowUntrackedEvents === true) return;
+  const missing = await untrackedEvents(steps, args.projectId as string | undefined);
+  if (missing.length) {
+    throw new Error(
+      `These events have never been tracked in this project: ${missing.join(', ')}. ` +
+        'Check list_event_names for the right names. If they belong to something not shipped yet, ask the user and pass allowUntrackedEvents: true.'
+    );
+  }
+}
+
 /** Checks targeting groups up front so the assistant gets a precise error instead of a generic 400. */
 function targetingGroups(value: JsonValue | undefined): JsonValue[] {
   if (!Array.isArray(value)) throw new Error('"targetingGroups" must be an array of rule groups.');
@@ -796,7 +830,7 @@ export const tools: Tool[] = [
     title: 'Create funnel',
     description:
       'Create a funnel from 2 to 12 ordered steps. Each step is an event name, optionally with a readable label. ' +
-      'Use list_event_names first to pick real events. Non-destructive.',
+      'Use list_event_names first to pick real events: steps for events never tracked are refused unless allowUntrackedEvents is true. Non-destructive.',
     requiredScopes: ['funnels:write'],
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     schema: {
@@ -804,16 +838,19 @@ export const tools: Tool[] = [
       properties: {
         name: { type: 'string', description: 'Funnel name.' },
         steps: STEPS_SCHEMA,
+        allowUntrackedEvents: ALLOW_UNTRACKED,
         projectId: { type: 'string', description: 'Optional project id.' }
       },
       required: ['name', 'steps'],
       additionalProperties: false
     },
     handler: async (args) => {
+      const steps = funnelSteps(args.steps);
+      await checkTracked(steps, args);
       return request('POST', '/v1/dashboard/funnels', {
         body: {
           name: args.name,
-          steps: funnelSteps(args.steps),
+          steps,
           ...(args.projectId !== undefined ? { projectId: args.projectId } : {})
         }
       });
@@ -823,7 +860,9 @@ export const tools: Tool[] = [
   {
     name: 'update_funnel',
     title: 'Update funnel',
-    description: 'Rename a funnel, replace its steps, or both. Anything left out is kept. Non-destructive.',
+    description:
+      'Rename a funnel, replace its steps, or both. Anything left out is kept. Replacing steps changes the funnel for everyone on the project, ' +
+      'so it asks the user to confirm; steps for events never tracked are refused unless allowUntrackedEvents is true.',
     requiredScopes: ['funnels:write'],
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     schema: {
@@ -832,6 +871,7 @@ export const tools: Tool[] = [
         funnelId: { type: 'string', description: 'The funnel id.' },
         name: { type: 'string', description: 'New funnel name.' },
         steps: { ...STEPS_SCHEMA, description: `New steps, replacing the old ones. ${STEPS_SCHEMA.description}` },
+        allowUntrackedEvents: ALLOW_UNTRACKED,
         projectId: { type: 'string', description: 'Optional project id.' }
       },
       required: ['funnelId'],
@@ -845,6 +885,7 @@ export const tools: Tool[] = [
       // The API replaces the whole funnel, so fill in whatever was left out from the saved one.
       let name = args.name;
       let steps = args.steps !== undefined ? funnelSteps(args.steps) : undefined;
+      if (steps !== undefined) await checkTracked(steps, args);
       if (name === undefined || steps === undefined) {
         const current = (await request('GET', path, { query: withProject(args.projectId as string) })) as JsonObject;
         name ??= current.name;

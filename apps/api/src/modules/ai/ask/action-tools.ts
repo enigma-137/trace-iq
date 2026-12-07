@@ -2,6 +2,8 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { FlagsService } from '../../flags/flags.service';
 import type { DashboardsService } from '../../dashboards/dashboards.service';
 import type { SavedInsightsService, InsightType } from '../../insights/saved-insights.service';
+import type { FunnelsService } from '../../funnels/funnels.service';
+import type { AnalyticsService } from '../../analytics/analytics.service';
 import { ToolExecutionContext } from '../tools/tool.interface';
 
 /**
@@ -17,6 +19,8 @@ export interface ActionServices {
   flags?: FlagsService;
   dashboards?: DashboardsService;
   insights?: SavedInsightsService;
+  funnels?: FunnelsService;
+  analytics?: AnalyticsService;
 }
 
 export interface ActionPlan {
@@ -215,6 +219,58 @@ function widgetLayout(index: number) {
   return { w: 6, h: 4, x: (index % 2) * 6, y: Math.floor(index / 2) * 4 };
 }
 
+const STEPS_PARAM = {
+  type: 'array',
+  description:
+    'Ordered steps, 2 to 12. Each is an event name ("signup_started") or { "eventName": "signup_started", "label": "Started signup" }. ' +
+    'Use real event names from list_event_names.',
+  items: {}
+};
+
+interface FunnelStepInput {
+  eventName: string;
+  label?: string;
+}
+
+function funnelSteps(value: unknown): FunnelStepInput[] {
+  if (!Array.isArray(value)) throw new BadRequestException('steps must be an array of event names.');
+  const steps = value.map((step, index) => {
+    if (typeof step === 'string' && step.trim()) return { eventName: step.trim() };
+    const s = (step ?? {}) as Record<string, unknown>;
+    const eventName = str(s.eventName);
+    if (!eventName) throw new BadRequestException(`Step ${index + 1} needs an event name.`);
+    const label = str(s.label);
+    return label ? { eventName, label } : { eventName };
+  });
+  if (steps.length < 2 || steps.length > 12) throw new BadRequestException('A funnel needs 2 to 12 steps.');
+  return steps;
+}
+
+function describeSteps(steps: FunnelStepInput[]): string {
+  return `Steps: ${steps.map((s) => s.label ?? s.eventName).join(' → ')}`;
+}
+
+/** Steps whose event was never tracked, so the user can catch a typo before it saves. */
+async function unknownEvents(ctx: ToolExecutionContext, analytics: AnalyticsService | undefined, steps: FunnelStepInput[]) {
+  if (!analytics) return [];
+  try {
+    const { eventNames } = await analytics.listEventNames(ctx.user, ctx.projectId);
+    const known = new Set(eventNames.map((e) => e.eventName));
+    return steps.map((s) => s.eventName).filter((name) => !known.has(name));
+  } catch {
+    return [];
+  }
+}
+
+async function resolveFunnel(ctx: ToolExecutionContext, funnels: FunnelsService, ref: string) {
+  const { funnels: list } = await funnels.list(ctx.user, ctx.projectId);
+  const byId = list.find((f) => f.id === ref);
+  const matches = byId ? [byId] : list.filter((f) => f.name.toLowerCase() === ref.toLowerCase());
+  if (matches.length === 0) throw new NotFoundException(`No funnel "${ref}". Check list_funnels.`);
+  if (matches.length > 1) throw new BadRequestException(`Several funnels are called "${ref}". Ask the user which one.`);
+  return funnels.getFunnel(ctx.user, matches[0].id, ctx.projectId);
+}
+
 // ---------------------------------------------------------------------------
 // Tools
 
@@ -357,7 +413,7 @@ const createDashboard: AskActionTool = {
   scope: 'dashboards:write',
   description:
     `Create a dashboard, optionally with up to ${MAX_WIDGETS} charts in the same call. Each chart uses the same fields as run_insight_query. ` +
-    'Use event names the user gave or that earlier tool results showed; do not guess. Runs straight away and the dashboard starts private.',
+    'Use real event names from list_event_names; do not guess. Runs straight away and the dashboard starts private.',
   parameters: {
     type: 'object',
     properties: {
@@ -514,11 +570,133 @@ const runInsightQuery: AskActionTool = {
   }
 };
 
+const createFunnel: AskActionTool = {
+  name: 'create_funnel',
+  kind: 'write',
+  scope: 'funnels:write',
+  description:
+    'Create a funnel from 2 to 12 ordered steps. Call list_event_names first and use real event names; ask the user if a step is unclear. Runs straight away.',
+  parameters: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'Funnel name, e.g. "Signup to purchase".' },
+      steps: STEPS_PARAM
+    },
+    required: ['name', 'steps']
+  },
+  async plan(ctx, args, services) {
+    need(services.funnels, 'Funnels');
+    const name = str(args.name);
+    if (!name) throw new BadRequestException('A funnel needs a name.');
+    const steps = funnelSteps(args.steps);
+    const unknown = await unknownEvents(ctx, services.analytics, steps);
+    if (unknown.length) {
+      throw new BadRequestException(
+        `These events have never been tracked in this project: ${unknown.join(', ')}. Check list_event_names, or ask the user to confirm the names.`
+      );
+    }
+    return { title: `Create funnel "${name}"`, details: [describeSteps(steps)], needsConfirmation: false, input: { name, steps } };
+  },
+  async execute(ctx, input, services) {
+    const funnels = need(services.funnels, 'Funnels');
+    const created = await funnels.create(ctx.user, {
+      name: String(input.name),
+      steps: input.steps as FunnelStepInput[],
+      projectId: ctx.projectId
+    });
+    return {
+      summary: `Created funnel "${created.name}" with ${created.stepCount} steps.`,
+      url: `/dashboard/funnels/${encodeURIComponent(created.id)}`,
+      data: { id: created.id }
+    };
+  }
+};
+
+const updateFunnel: AskActionTool = {
+  name: 'update_funnel',
+  kind: 'write',
+  scope: 'funnels:write',
+  description:
+    'Rename a funnel, or replace its steps. Anything left out is kept. A rename runs straight away; replacing steps changes what everyone sees for this funnel, so it waits for the user to click Confirm.',
+  parameters: {
+    type: 'object',
+    properties: {
+      funnel: { type: 'string', description: 'Funnel id or exact name.' },
+      name: { type: 'string', description: 'New name.' },
+      steps: { ...STEPS_PARAM, description: `New steps, replacing all current ones. ${STEPS_PARAM.description}` }
+    },
+    required: ['funnel']
+  },
+  async plan(ctx, args, services) {
+    const funnels = need(services.funnels, 'Funnels');
+    const ref = str(args.funnel);
+    if (!ref) throw new BadRequestException('Pass the funnel id or name.');
+    const current = await resolveFunnel(ctx, funnels, ref);
+    const currentSteps: FunnelStepInput[] = (current.steps ?? []).map((s) =>
+      s.label ? { eventName: s.eventName, label: s.label } : { eventName: s.eventName }
+    );
+
+    const name = str(args.name) ?? current.name;
+    const newSteps = args.steps === undefined ? undefined : funnelSteps(args.steps);
+    const stepsChanged = newSteps !== undefined && JSON.stringify(newSteps) !== JSON.stringify(currentSteps);
+    if (name === current.name && !stepsChanged) throw new BadRequestException(`Funnel "${current.name}" already looks like that; nothing to change.`);
+
+    const details: string[] = [];
+    if (name !== current.name) details.push(`Rename to "${name}"`);
+    if (stepsChanged) {
+      const unknown = await unknownEvents(ctx, services.analytics, newSteps!);
+      if (unknown.length) {
+        throw new BadRequestException(
+          `These events have never been tracked in this project: ${unknown.join(', ')}. Check list_event_names, or ask the user to confirm the names.`
+        );
+      }
+      details.push(`Before: ${describeSteps(currentSteps).replace('Steps: ', '')}`);
+      details.push(`After: ${describeSteps(newSteps!).replace('Steps: ', '')}`);
+    }
+    return {
+      title: `Update funnel "${current.name}"`,
+      details,
+      needsConfirmation: stepsChanged,
+      input: { funnelId: current.id, name, steps: stepsChanged ? newSteps : currentSteps }
+    };
+  },
+  async execute(ctx, input, services) {
+    const funnels = need(services.funnels, 'Funnels');
+    const funnelId = String(input.funnelId);
+    const updated = await funnels.update(ctx.user, funnelId, {
+      name: String(input.name),
+      steps: input.steps as FunnelStepInput[],
+      projectId: ctx.projectId
+    });
+    return { summary: `Updated funnel "${updated.name}".`, url: `/dashboard/funnels/${encodeURIComponent(funnelId)}` };
+  }
+};
+
+const listEventNames: AskActionTool = {
+  name: 'list_event_names',
+  kind: 'read',
+  scope: 'insights:read',
+  description: 'The event names tracked in this project, busiest first, with counts. Use before building funnels, charts or dashboards, so steps use real events.',
+  parameters: { type: 'object', properties: {} },
+  async plan(_ctx, _args, services) {
+    need(services.analytics, 'Event names');
+    return { title: 'List event names', details: [], needsConfirmation: false, input: {} };
+  },
+  async execute(ctx, _input, services) {
+    const analytics = need(services.analytics, 'Event names');
+    const { eventNames } = await analytics.listEventNames(ctx.user, ctx.projectId);
+    return { summary: `Found ${eventNames.length} event names.`, data: { eventNames: eventNames.slice(0, 200) } };
+  }
+};
+
 export const ASK_ACTION_TOOLS: AskActionTool[] = [
   createFeatureFlag,
   updateFeatureFlag,
   createDashboard,
   addDashboardWidget,
   saveInsight,
-  runInsightQuery
+  runInsightQuery,
+  createFunnel,
+  updateFunnel,
+  listEventNames
 ];
