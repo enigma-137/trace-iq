@@ -2,6 +2,13 @@ name: Deploy to VPS
 
 # Deploys main to the VPS after CI passes on it, or on demand from the Actions tab.
 #
+# The images are built here in Actions and pushed to GHCR, tagged with the commit SHA:
+#   ghcr.io/enigma-137/trace-iq-api       API with Playwright Chromium (api, sandbox-api)
+#   ghcr.io/enigma-137/trace-iq-api-slim  the same build without a browser (migrate)
+#   ghcr.io/enigma-137/trace-iq-mcp       remote MCP server
+# The VPS only pulls them, tags them `current` (the tag docker-compose.yml uses by
+# default) and restarts, so a deploy no longer needs the server's CPU or build-cache disk.
+#
 # Migrations run as part of `docker compose up`: the `migrate` service applies them
 # and `api` only starts once it has exited successfully. A failed migration fails
 # this job and leaves the previous API container running.
@@ -28,18 +35,89 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  IMAGE_PREFIX: ghcr.io/enigma-137/trace-iq
+
 jobs:
-  deploy:
-    name: Deploy API
+  images:
+    name: Build images
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Both API images come from one Dockerfile; the second build reuses the first's
+      # npm ci and API build layers from the same builder.
+      - name: API (with Chromium)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: api
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-api:${{ env.DEPLOY_SHA }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+            run.traceiq.image=api
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: API slim (migrate, no browser)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: slim
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-api-slim:${{ env.DEPLOY_SHA }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+            run.traceiq.image=api-slim
+          cache-from: type=gha,scope=api
+
+      - name: MCP server
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/mcp-server/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-mcp:${{ env.DEPLOY_SHA }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+            run.traceiq.image=mcp
+          cache-from: type=gha,scope=mcp
+          cache-to: type=gha,scope=mcp,mode=max
+
+  deploy:
+    name: Deploy API
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: production
-    env:
-      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Configure SSH
         env:
@@ -51,19 +129,25 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Back up database, pull, build and migrate
+      - name: Back up database, pull images and migrate
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # The script reaches the VPS on stdin (bash -s). Two guards keep a command that reads
         # stdin (docker compose exec does) from eating the rest of it and ending the job early
         # with exit 0: the body is one function that bash parses in full before running it,
         # and the job only passes if the script printed its final DEPLOY_OK line.
+        # The registry token goes in on stdin too, ahead of the script, so it never shows up
+        # in the VPS's process list. It is this job's GITHUB_TOKEN (read-only, expires with
+        # the job), and the script logs out of GHCR as soon as the images are pulled.
         run: |
           set -o pipefail
-          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=yes \
-            "$VPS_USER@$VPS_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE' | tee deploy.log
+          {
+            printf 'GHCR_USER=%q\nGHCR_TOKEN=%q\nIMAGE_PREFIX=%q\n' "$GHCR_USER" "$GHCR_TOKEN" "$IMAGE_PREFIX"
+            cat <<'REMOTE'
           deploy() {
             set -euo pipefail
             cd /opt/traceiq
@@ -83,14 +167,32 @@ jobs:
             git merge --ff-only "$DEPLOY_SHA"
             test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
 
-            echo "Building, migrating and starting services..."
-            docker compose up -d --build --remove-orphans < /dev/null
+            echo "Pulling images for $DEPLOY_SHA..."
+            printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            pulled=0
+            for image in api api-slim mcp; do
+              docker pull -q "$IMAGE_PREFIX-$image:$DEPLOY_SHA" < /dev/null || break
+              pulled=$((pulled + 1))
+            done
+            docker logout ghcr.io
+            test "$pulled" = 3
+            for image in api api-slim mcp; do
+              docker tag "$IMAGE_PREFIX-$image:$DEPLOY_SHA" "$IMAGE_PREFIX-$image:current"
+            done
+
+            echo "Migrating and starting services..."
+            docker compose up -d --no-build --remove-orphans < /dev/null
 
             echo "Waiting for API health..."
             for i in $(seq 1 30); do
               if curl -sf http://127.0.0.1:4000/health > /dev/null; then
                 echo "API healthy"
                 docker compose ps < /dev/null
+                # Images no container uses any more (the previous deploy's), and any build
+                # cache from a manual build. Only TraceIQ's own images carry this label.
+                docker image prune -af --filter label=run.traceiq.image < /dev/null > /dev/null
+                docker builder prune -af < /dev/null > /dev/null
+                df -h / | tail -1
                 echo "DEPLOY_OK $DEPLOY_SHA"
                 return 0
               fi
@@ -103,6 +205,8 @@ jobs:
           }
           deploy
           REMOTE
+          } | ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" | tee deploy.log
           grep -qx "DEPLOY_OK $DEPLOY_SHA" deploy.log || { echo "::error::The deploy script did not finish."; exit 1; }
 
       - name: Check public health

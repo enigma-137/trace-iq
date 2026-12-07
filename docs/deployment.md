@@ -231,7 +231,7 @@ curl http://127.0.0.1:4000/health
 
 ### Automatic deploys
 
-`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. Over SSH it backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, and runs `docker compose up -d --build --remove-orphans`. The `migrate` service applies migrations before `api` starts, so a failed migration fails the job and leaves the previous API running. The job then waits for `/health`.
+`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, tags them `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it removes TraceIQ images no container uses and any build cache. The `migrate` service applies migrations before `api` starts, so a failed migration fails the job and leaves the previous API running. The job then waits for `/health`.
 
 Setup:
 
