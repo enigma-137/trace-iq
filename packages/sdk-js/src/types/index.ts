@@ -23,8 +23,12 @@ export interface TraceIQInitOptions {
    * are full round trips, so API performance reports them apart from server timings.
    *
    * Page loads are skipped: Next.js navigations/prefetches (RSC), dev-server and
-   * HMR traffic, static assets, and any response that is an HTML document. Pass an
+   * HMR traffic, static assets, and any response that is an HTML document.
+   * Beacons to other analytics, tracking and error-reporting services (Clarity,
+   * Umami, Google Analytics, the Meta pixel, Sentry, …) are skipped too. Pass an
    * object to narrow or widen that, e.g. `{ include: ['https://api.example.com'] }`.
+   * With `include`, only matching URLs are recorded, so listing such a service there
+   * is also how to record it anyway.
    */
   autoCaptureRequests?:
     | boolean

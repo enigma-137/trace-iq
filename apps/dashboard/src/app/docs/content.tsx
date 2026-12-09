@@ -2279,7 +2279,10 @@ app.add_middleware(ASGIMiddleware, client=traceiq)`}</Code>
         </P>
         <P>
           <strong>Browser</strong> — opt in and the SDK wraps <Mono>fetch</Mono> and <Mono>XMLHttpRequest</Mono>{' '}
-          (so axios and other XHR clients are included) to time each call. Its own calls to TraceIQ are skipped:
+          (so axios and other XHR clients are included) to time each call. Its own calls to TraceIQ are skipped, and so
+          are beacons to other analytics, tracking and error-reporting tools (Clarity, Umami, Google Analytics, the Meta
+          pixel, Sentry and similar), which would otherwise spend your event allowance. List one in{' '}
+          <Mono>include</Mono> to record it anyway:
         </P>
         <Code lang="ts">{`traceiq.initialize({
   projectId: '${projectId}',

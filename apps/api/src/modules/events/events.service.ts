@@ -15,6 +15,7 @@ import { RequestsService } from '../requests/requests.service';
 import { EventLogInput, ObservabilityService } from '../observability/observability.service';
 import { EXCEPTION_EVENT, FINGERPRINT_PROPERTY, withExceptionFingerprint } from '../errors/fingerprint';
 import { LinearAutoCreateService } from '../integrations/linear/linear-auto-create.service';
+import { isThirdPartyTelemetryHost } from './third-party-hosts';
 import {
   API_REQUEST_EVENT,
   ApiRequestRecord,
@@ -56,15 +57,14 @@ export interface IngestEventRequest {
   timestamp?: string;
 }
 
-export interface IngestEventResponse {
-  accepted: true;
-  eventId: string;
-  usageWarningPercentage?: 70 | 90 | 95 | 100;
-}
+export type IngestEventResponse =
+  | { accepted: true; eventId: string; usageWarningPercentage?: 70 | 90 | 95 | 100 }
+  /** Not stored and not counted: a browser request to another analytics/tracking service. */
+  | { accepted: true; skipped: 'third_party_request' };
 
 export interface BatchIngestResponse {
   accepted: true;
-  results: Array<{ accepted: boolean; eventId?: string; error?: string }>;
+  results: Array<{ accepted: boolean; eventId?: string; error?: string; skipped?: 'third_party_request' }>;
   usageWarningPercentage?: 70 | 90 | 95 | 100;
 }
 
@@ -208,6 +208,10 @@ export class EventsService {
     batch.forEach((item, index) => {
       try {
         const eventName = this.requiredString(item.eventName, 'eventName');
+        if (!historical && isThirdPartyApiRequest(eventName, item.properties)) {
+          results[index] = { accepted: true, skipped: 'third_party_request' };
+          return;
+        }
         prepared.push({
           index,
           eventName,
@@ -589,6 +593,9 @@ export class EventsService {
     meta: IngestMeta
   ): Promise<IngestEventResponse> {
     const eventName = this.requiredString(input.eventName, 'eventName');
+    if (isThirdPartyApiRequest(eventName, input.properties)) {
+      return { accepted: true, skipped: 'third_party_request' };
+    }
     const rawProperties = input.properties;
     // Payload material on `$api_request` never reaches the events table or webhooks.
     input = { ...input, properties: withExceptionFingerprint(eventName, stripApiRequestPayload(eventName, input.properties)) };
@@ -1097,4 +1104,25 @@ export class EventsService {
 function exceptionFingerprint(properties: JsonObject | undefined): string | undefined {
   const value = properties?.[FINGERPRINT_PROPERTY];
   return typeof value === 'string' && value ? value : undefined;
+}
+
+/**
+ * A browser `$api_request` to another analytics, tracking or error-reporting
+ * service (Clarity, Umami, Google Analytics, ...). Older browser SDKs recorded
+ * these beacons as the app's own API calls, spending the customer's allowance.
+ */
+export function isThirdPartyApiRequest(eventName: string, properties: unknown): boolean {
+  if (eventName !== API_REQUEST_EVENT || !properties || typeof properties !== 'object') return false;
+  const props = properties as Record<string, unknown>;
+  const path = typeof props.path === 'string' ? props.path : undefined;
+  if (typeof props.host === 'string') return isThirdPartyTelemetryHost(props.host, path);
+  if (typeof props.url === 'string') {
+    try {
+      const url = new URL(props.url);
+      return isThirdPartyTelemetryHost(url.host, url.pathname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
