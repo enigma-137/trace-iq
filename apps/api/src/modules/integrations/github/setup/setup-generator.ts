@@ -13,7 +13,7 @@ import { validateGeneratedFiles } from './validate';
  */
 
 export const SDK_PACKAGES = {
-  browser: { name: 'traceiq-sdk-js', range: '^0.4.0' },
+  browser: { name: 'traceiq-sdk-js', range: '^0.5.0' },
   node: { name: 'traceiq-node', range: '^0.3.0' }
 } as const;
 

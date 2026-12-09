@@ -130,7 +130,7 @@ describe('stack detection', () => {
   it('picks the only app in a monorepo automatically, and notices TraceIQ is already there', async () => {
     const single = await detectStack(repo({
       'package.json': pkg({ workspaces: ['apps/*'] }),
-      'apps/web/package.json': pkg({ dependencies: { next: '14', react: '18', 'traceiq-sdk-js': '^0.4.0' } }),
+      'apps/web/package.json': pkg({ dependencies: { next: '14', react: '18', 'traceiq-sdk-js': '^0.5.0' } }),
       'apps/web/app/layout.js': NEXT_LAYOUT
     }));
     expect(single).toMatchObject({ kind: 'app', app: { folder: 'apps/web', alreadyInstalled: true } });
@@ -160,7 +160,7 @@ describe('setup generator', () => {
     expect(provider).toContain('process.env.NEXT_PUBLIC_TRACEIQ_WRITE_KEY');
 
     const manifest = JSON.parse(plan.files.find((file) => file.path === 'package.json')!.content);
-    expect(manifest.dependencies).toEqual({ next: '14.2.5', react: '18.3.1', 'react-dom': '18.3.1', 'traceiq-sdk-js': '^0.4.0' });
+    expect(manifest.dependencies).toEqual({ next: '14.2.5', react: '18.3.1', 'react-dom': '18.3.1', 'traceiq-sdk-js': '^0.5.0' });
     expect(Object.keys(manifest.dependencies)).toEqual(['next', 'react', 'react-dom', 'traceiq-sdk-js']);
 
     const env = plan.files.find((file) => file.path === '.env.example')!.content;
@@ -303,7 +303,7 @@ describe('setup generator', () => {
     if (flutter.kind !== 'app') throw new Error('expected app');
     await expect(generateSetup(flutter.app, repo({}), context)).rejects.toMatchObject({ code: 'SETUP_UNSUPPORTED' });
 
-    const installed = { ...nextApp, 'package.json': pkg({ dependencies: { next: '14', 'traceiq-sdk-js': '^0.4.0' } }) };
+    const installed = { ...nextApp, 'package.json': pkg({ dependencies: { next: '14', 'traceiq-sdk-js': '^0.5.0' } }) };
     const installedDetection = await detectStack(repo(installed));
     if (installedDetection.kind !== 'app') throw new Error('expected app');
     await expect(generateSetup(installedDetection.app, repo(installed), context)).rejects.toMatchObject({ code: 'SETUP_ALREADY_INSTALLED' });
