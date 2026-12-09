@@ -146,8 +146,10 @@ export class UsageWarningEmailService implements OnApplicationBootstrap, OnAppli
         limit: usageLimit,
         plan: warning.plan,
         billingUrl: `${dashboardBaseUrl()}/dashboard/settings/billing`,
-        pricingUrl: `${dashboardBaseUrl()}/pricing`
+        pricingUrl: `${dashboardBaseUrl()}/pricing`,
+        supportEmail: supportEmail()
       }),
+      replyTo: supportEmail(),
       idempotencyKey: `traceiq-usage-warning-${warning.organization_id}-${warning.period_start}-${warning.threshold}`
     });
     if (result.ok) {
@@ -163,6 +165,12 @@ export class UsageWarningEmailService implements OnApplicationBootstrap, OnAppli
       WHERE id = $1
     `, [id, (result.failure ?? 'Unknown email delivery failure').slice(0, 500)]);
   }
+}
+
+/** Where customers reach a person; replies to usage emails go here. */
+function supportEmail() {
+  const configured = process.env.SUPPORT_EMAIL?.trim();
+  return configured && isValidEmail(configured) ? configured : 'traceiq.run@gmail.com';
 }
 
 function dashboardBaseUrl() {
@@ -184,6 +192,7 @@ export function buildUsageWarningEmail(input: {
   plan: string;
   billingUrl: string;
   pricingUrl: string;
+  supportEmail: string;
 }) {
   const organization = escapeHtml(input.organizationName || 'Your organization');
   const percent = Math.floor(input.quantity / input.limit * 100);
@@ -201,9 +210,16 @@ export function buildUsageWarningEmail(input: {
     : `Once you pass ${limit} events, TraceIQ keeps a 5% grace buffer and then stops recording new events at ${stopAt} until your allowance resets next month.`;
   const upgrade = free
     ? `Upgrade to Pro for ${proEvents.toLocaleString('en-US')} events a month from $${CLOUD_PLAN_CATALOG.pro.price.monthlyUsd}/month, so ingestion is not interrupted.`
-    : 'Review your plan and usage to keep ingestion uninterrupted.';
+    : 'Need more volume? Reply to this email or contact us and we will raise your limit, so ingestion is not interrupted.';
   const billingUrl = escapeHtml(input.billingUrl);
   const pricingUrl = escapeHtml(input.pricingUrl);
+  const contactUrl = escapeHtml(`mailto:${input.supportEmail}?subject=${encodeURIComponent(`More event volume for ${input.organizationName || 'my organization'}`)}`);
+  const primary = free
+    ? { href: billingUrl, label: 'Upgrade to Pro' }
+    : { href: contactUrl, label: 'Contact us for more volume' };
+  const secondary = free
+    ? { href: pricingUrl, label: 'See pricing' }
+    : { href: billingUrl, label: 'Open billing' };
   return `<!doctype html>
 <html lang="en">
   <body style="margin:0;background:#f5f7fb;color:#111827;font-family:Arial,sans-serif">
@@ -219,8 +235,8 @@ export function buildUsageWarningEmail(input: {
             </table>
             <p style="margin:0 0 16px;color:#4b5563;font-size:15px;line-height:1.65">${detail}</p>
             <p style="margin:0 0 24px;color:#4b5563;font-size:15px;line-height:1.65">${upgrade}</p>
-            <a href="${billingUrl}" style="display:inline-block;border-radius:8px;background:#2563eb;color:#ffffff;padding:12px 18px;text-decoration:none;font-size:14px;font-weight:700">${free ? 'Upgrade to Pro' : 'Open billing'}</a>
-            <a href="${pricingUrl}" style="display:inline-block;margin-left:12px;color:#2563eb;padding:12px 4px;text-decoration:none;font-size:14px;font-weight:700">See pricing</a>
+            <a href="${primary.href}" style="display:inline-block;border-radius:8px;background:#2563eb;color:#ffffff;padding:12px 18px;text-decoration:none;font-size:14px;font-weight:700">${primary.label}</a>
+            <a href="${secondary.href}" style="display:inline-block;margin-left:12px;color:#2563eb;padding:12px 4px;text-decoration:none;font-size:14px;font-weight:700">${secondary.label}</a>
             <p style="margin:28px 0 0;color:#6b7280;font-size:13px;line-height:1.6">You are receiving this because you are an owner or admin of ${organization} on TraceIQ.</p>
           </td></tr>
         </table>

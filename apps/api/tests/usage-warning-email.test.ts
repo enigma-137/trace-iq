@@ -33,7 +33,9 @@ describe('usage warning thresholds', () => {
   it('maps usage to the highest reached threshold', () => {
     expect(usageWarningThreshold(34_999, 50_000)).toBeNull();
     expect(usageWarningThreshold(35_000, 50_000)).toBe(70);
-    expect(usageWarningThreshold(48_000, 50_000)).toBe(90);
+    expect(usageWarningThreshold(45_000, 50_000)).toBe(90);
+    expect(usageWarningThreshold(47_500, 50_000)).toBe(95);
+    expect(usageWarningThreshold(950_000, 1_000_000)).toBe(95);
     expect(usageWarningThreshold(50_000, 50_000)).toBe(100);
     expect(usageWarningThreshold(10, null)).toBeNull();
   });
@@ -72,7 +74,8 @@ describe('usage warning email', () => {
   it('shows usage, percentage and billing links, and escapes the organization name', () => {
     const html = buildUsageWarningEmail({
       organizationName: '<Gamm & Co>', threshold: 90, quantity: 48_000, limit: 50_000, plan: 'free',
-      billingUrl: 'https://traceiq.run/dashboard/settings/billing', pricingUrl: 'https://traceiq.run/pricing'
+      billingUrl: 'https://traceiq.run/dashboard/settings/billing', pricingUrl: 'https://traceiq.run/pricing',
+      supportEmail: 'support@example.com'
     });
     expect(html).toContain('96%');
     expect(html).toContain('48,000 of 50,000');
@@ -84,6 +87,19 @@ describe('usage warning email', () => {
     expect(html).not.toContain('<Gamm & Co>');
     expect(usageWarningSubject(90)).toBe('You have used 90% of your TraceIQ events this month');
     expect(usageWarningSubject(100)).toBe('You have reached your TraceIQ monthly event limit');
+  });
+
+  it('offers Pro accounts a way to get more volume instead of an upgrade', () => {
+    const html = buildUsageWarningEmail({
+      organizationName: 'Acme', threshold: 95, quantity: 950_000, limit: 1_000_000, plan: 'pro',
+      billingUrl: 'https://traceiq.run/dashboard/settings/billing', pricingUrl: 'https://traceiq.run/pricing',
+      supportEmail: 'support@example.com'
+    });
+    expect(html).toContain('950,000 of 1,000,000');
+    expect(html).toContain('Reply to this email or contact us');
+    expect(html).toContain('Contact us for more volume');
+    expect(html).toContain('mailto:support@example.com?subject=More%20event%20volume%20for%20Acme');
+    expect(html).not.toContain('Upgrade to Pro');
   });
 
   it('claims a queued warning, emails owners and admins, and marks it sent', async () => {
@@ -102,6 +118,7 @@ describe('usage warning email', () => {
 
     expect(email.send).toHaveBeenCalledWith(expect.objectContaining({
       to: ['owner@example.com', 'admin@example.com'],
+      replyTo: 'traceiq.run@gmail.com',
       subject: 'You have used 90% of your TraceIQ events this month',
       idempotencyKey: 'traceiq-usage-warning-org_1-2026-12-01-90'
     }));

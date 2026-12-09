@@ -7,10 +7,10 @@ import { CLOUD_BILLING_POLICY } from './plan-catalog';
 export interface UsageConsumption {
   quantityAfter: number;
   limit: number | null;
-  warningThreshold: 70 | 90 | 100 | null;
+  warningThreshold: 70 | 90 | 95 | 100 | null;
 }
 
-/** The highest warning percentage (70/90/100) that `quantity` has reached, or null. */
+/** The highest warning percentage (70/90/95/100) that `quantity` has reached, or null. */
 export function usageWarningThreshold(quantity: number, limit: number | null) {
   if (!limit) return null;
   const percentage = quantity / limit * 100;

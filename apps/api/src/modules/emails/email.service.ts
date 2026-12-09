@@ -33,6 +33,8 @@ export class EmailService {
     idempotencyKey?: string;
     /** Extra headers, e.g. List-Unsubscribe. */
     headers?: Record<string, string>;
+    /** Where replies go, when the sending address is not read. */
+    replyTo?: string;
   }): Promise<{ ok: boolean; failure?: string }> {
     if (!this.configured) {
       return { ok: false, failure: 'RESEND_API_KEY not configured' };
@@ -58,6 +60,7 @@ export class EmailService {
         html: args.html
       };
       if (args.headers && Object.keys(args.headers).length > 0) payload.headers = args.headers;
+      if (args.replyTo && isValidEmail(args.replyTo)) payload.reply_to = args.replyTo;
 
       if (args.attachments && args.attachments.length > 0) {
         payload.attachments = args.attachments.map((att) => ({

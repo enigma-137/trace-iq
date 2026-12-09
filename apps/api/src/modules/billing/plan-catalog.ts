@@ -58,7 +58,7 @@ export const CLOUD_PLAN_CATALOG: Readonly<Record<CloudPlanKey, Readonly<CloudPla
 };
 
 export const CLOUD_BILLING_POLICY = {
-  eventUsageWarningPercentages: [70, 90, 100],
+  eventUsageWarningPercentages: [70, 90, 95, 100],
   eventIngestionStopPercentage: 105,
   failedPaymentGraceDays: 7,
   deleteDataOrResourcesForPaymentFailure: false,

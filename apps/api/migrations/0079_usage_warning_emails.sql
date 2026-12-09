@@ -3,7 +3,7 @@ SET statement_timeout = '5min';
 
 -- Outbox for "you are approaching your monthly event limit" emails.
 -- Event ingestion inserts a row in the same transaction that crosses a
--- warning threshold (70/90/100%); a background job sends it. The unique key
+-- warning threshold (70/90/95/100%); a background job sends it. The unique key
 -- means each organization gets each threshold at most once per month, even
 -- across API replicas and retried batches.
 CREATE TABLE IF NOT EXISTS usage_warning_emails (
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS usage_warning_emails (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT usage_warning_emails_metric_check CHECK (metric IN ('events')),
-  CONSTRAINT usage_warning_emails_threshold_check CHECK (threshold IN (70, 90, 100)),
+  CONSTRAINT usage_warning_emails_threshold_check CHECK (threshold IN (70, 90, 95, 100)),
   CONSTRAINT usage_warning_emails_status_check
     CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'skipped')),
   UNIQUE (organization_id, metric, period_start, threshold)
