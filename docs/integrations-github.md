@@ -139,7 +139,7 @@ useTrace CLI and the install prompt:
 - Node: a shared `traceiq` client (`null` when the env vars are missing) and
   `if (traceiq) app.use(traceiq.middleware())` after the single `const app = express()` /
   `NestFactory.create(...)`.
-- `traceiq-sdk-js@^0.4.0` or `traceiq-node@^0.3.0` added to `package.json`, keeping its
+- `traceiq-sdk-js@^0.5.0` or `traceiq-node@^0.3.0` added to `package.json`, keeping its
   indentation and key order.
 - `.env.example` gets the variable names, the project id and the API URL. The write key
   value is always empty.
