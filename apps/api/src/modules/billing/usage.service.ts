@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { QueryExecutor } from '../../database/database.service';
 import { EntitlementService, LimitedResource } from './entitlement.service';
 import { CLOUD_BILLING_POLICY } from './plan-catalog';
@@ -7,6 +8,14 @@ export interface UsageConsumption {
   quantityAfter: number;
   limit: number | null;
   warningThreshold: 70 | 90 | 100 | null;
+}
+
+/** The highest warning percentage (70/90/100) that `quantity` has reached, or null. */
+export function usageWarningThreshold(quantity: number, limit: number | null) {
+  if (!limit) return null;
+  const percentage = quantity / limit * 100;
+  return ([...CLOUD_BILLING_POLICY.eventUsageWarningPercentages]
+    .reverse().find((threshold) => percentage >= threshold) ?? null) as UsageConsumption['warningThreshold'];
 }
 
 @Injectable()
@@ -29,11 +38,21 @@ export class UsageService {
       ON CONFLICT (organization_id, metric, period_start)
       DO UPDATE SET quantity = organization_usage_monthly.quantity + EXCLUDED.quantity, updated_at = now()
     `, [organizationId, databaseMetric, amount]);
-    const quantityAfter = snapshot.usage[metric] + amount;
+    const quantityBefore = snapshot.usage[metric];
+    const quantityAfter = quantityBefore + amount;
     const limit = snapshot.limits[metric];
-    const percentage = limit ? quantityAfter / limit * 100 : 0;
-    const warningThreshold = [...CLOUD_BILLING_POLICY.eventUsageWarningPercentages]
-      .reverse().find((threshold) => percentage >= threshold) ?? null;
+    const warningThreshold = usageWarningThreshold(quantityAfter, limit);
+    // Queue one warning email when this write crosses into a higher threshold.
+    // It joins the ingestion transaction, so a rolled-back batch queues nothing.
+    if (metric === 'events' && limit && warningThreshold
+      && warningThreshold !== usageWarningThreshold(quantityBefore, limit)) {
+      await executor.query(`
+        INSERT INTO usage_warning_emails (
+          id, organization_id, metric, period_start, threshold, quantity, usage_limit, plan
+        ) VALUES ($1, $2, 'events', date_trunc('month', now())::date, $3, $4, $5, $6)
+        ON CONFLICT (organization_id, metric, period_start, threshold) DO NOTHING
+      `, [`uwe_${randomUUID()}`, organizationId, warningThreshold, quantityAfter, limit, snapshot.plan]);
+    }
     return { quantityAfter, limit, warningThreshold } as UsageConsumption;
   }
 
