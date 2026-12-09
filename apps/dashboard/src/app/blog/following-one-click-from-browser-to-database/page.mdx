@@ -1,4 +1,5 @@
 import { BlogPostLayout } from '@/components/BlogPostLayout'
+import { getBlogMetadata } from '@/lib/blog'
 
 export const post = {
   title: 'Following one click from the browser to your database',
@@ -9,7 +10,7 @@ export const post = {
   tag: 'Engineering'
 }
 
-export const metadata = { title: post.title, description: post.description }
+export const metadata = getBlogMetadata(post, 'following-one-click-from-browser-to-database')
 
 <BlogPostLayout {...post}>
 

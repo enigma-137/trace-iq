@@ -1,4 +1,5 @@
 import { BlogPostLayout } from '@/components/BlogPostLayout'
+import { getBlogMetadata } from '@/lib/blog'
 
 export const post = {
   title: 'Why we moved TraceIQ toward truly self-hosted analytics',
@@ -9,7 +10,7 @@ export const post = {
   tag: 'Engineering'
 }
 
-export const metadata = { title: post.title, description: post.description }
+export const metadata = getBlogMetadata(post, 'why-we-migrated-traceiq-to-self-hosting')
 
 <BlogPostLayout {...post}>
 

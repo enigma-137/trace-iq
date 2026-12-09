@@ -1,4 +1,5 @@
 import { BlogPostLayout } from '@/components/BlogPostLayout'
+import { getBlogMetadata } from '@/lib/blog'
 
 export const post = {
   title: 'Beyond Analytics: Seven TraceIQ Features That Help You Grow Your Product',
@@ -9,7 +10,7 @@ export const post = {
   tag: 'Guide'
 }
 
-export const metadata = { title: post.title, description: post.description }
+export const metadata = getBlogMetadata(post, 'beyond-analytics-seven-features-that-grow-your-product')
 
 <BlogPostLayout {...post}>
 

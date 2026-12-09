@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatPostDate, sortPosts, type BlogPost } from '../src/lib/blog';
+import { formatPostDate, getBlogMetadata, sortPosts, type BlogPost } from '../src/lib/blog';
 
 const blogDir = join(__dirname, '../src/app/blog');
 const slugs = readdirSync(blogDir, { withFileTypes: true })
@@ -22,8 +22,40 @@ describe('blog posts', () => {
       expect(source, field).toMatch(new RegExp(`^  ${field}: '.+',?$`, 'm'));
     }
     expect(source).toMatch(/^ {2}date: '\d{4}-\d{2}-\d{2}',?$/m);
-    expect(source).toContain('export const metadata = { title: post.title, description: post.description }');
+    expect(source).toContain(`export const metadata = getBlogMetadata(post, '${slug}')`);
     expect(source).toContain('<BlogPostLayout {...post}>');
+  });
+});
+
+describe('getBlogMetadata', () => {
+  const post = { title: 'An article', description: 'Article summary' };
+
+  it('creates server-renderable article metadata and uses the TraceIQ image by default', () => {
+    const metadata = getBlogMetadata(post, 'an-article');
+
+    expect(metadata.alternates?.canonical).toBe('https://traceiq.run/blog/an-article');
+    expect(metadata.openGraph).toMatchObject({
+      title: 'An article',
+      description: 'Article summary',
+      url: 'https://traceiq.run/blog/an-article',
+      type: 'article',
+      images: [{ url: 'https://traceiq.run/og.png' }]
+    });
+    expect(metadata.twitter).toMatchObject({
+      card: 'summary_large_image',
+      title: 'An article',
+      description: 'Article summary',
+      images: ['https://traceiq.run/og.png']
+    });
+  });
+
+  it('resolves a relative cover image to an absolute URL', () => {
+    const metadata = getBlogMetadata({ ...post, coverImage: '/blog/cover.webp' }, 'an-article');
+
+    expect(metadata.openGraph?.images).toEqual([
+      { url: 'https://traceiq.run/blog/cover.webp', alt: 'An article' }
+    ]);
+    expect(metadata.twitter?.images).toEqual(['https://traceiq.run/blog/cover.webp']);
   });
 });
 
