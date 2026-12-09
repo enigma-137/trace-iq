@@ -59,13 +59,13 @@ export interface IngestEventRequest {
 export interface IngestEventResponse {
   accepted: true;
   eventId: string;
-  usageWarningPercentage?: 70 | 90 | 100;
+  usageWarningPercentage?: 70 | 90 | 95 | 100;
 }
 
 export interface BatchIngestResponse {
   accepted: true;
   results: Array<{ accepted: boolean; eventId?: string; error?: string }>;
-  usageWarningPercentage?: 70 | 90 | 100;
+  usageWarningPercentage?: 70 | 90 | 95 | 100;
 }
 
 const MAX_BATCH_SIZE = 500;

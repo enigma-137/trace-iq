@@ -213,7 +213,7 @@ export function BillingPanel({ projectId, billingResult, requestedCheckout }: { 
     ? subscriptionPriceLabel(entitlements.subscription?.amount, entitlements.subscription?.currency, billingPeriod) ?? 'Pro'
     : proPriceLabel('monthly');
   const eventPercent = percentage(entitlements.usage.events, entitlements.limits.events);
-  const warningThreshold = eventPercent >= 100 ? 100 : eventPercent >= 90 ? 90 : eventPercent >= 70 ? 70 : null;
+  const warningThreshold = eventPercent >= 100 ? 100 : eventPercent >= 95 ? 95 : eventPercent >= 90 ? 90 : eventPercent >= 70 ? 70 : null;
   const renewal = formatDate(entitlements.subscription?.currentPeriodEnd ?? null);
   const manageButton = (
     <button className={secondaryButton} type="button" disabled={busy !== null} onClick={() => void openPortal()}>

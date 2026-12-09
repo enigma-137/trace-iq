@@ -4,7 +4,7 @@ The browser is never authoritative for billing. Cloud plan state is resolved fro
 
 | Entitlement | Authoritative protection | Concurrency / defense in depth |
 | --- | --- | --- |
-| Monthly events | `EventsService` calls `UsageService.consume` in the same transaction as the event insert. Single and batch ingestion share this path. | PostgreSQL transaction advisory lock on `organization:events`, followed by the counter check and atomic upsert. Ingestion stops at 105%; 70/90/100 warnings are surfaced in Billing. |
+| Monthly events | `EventsService` calls `UsageService.consume` in the same transaction as the event insert. Single and batch ingestion share this path. | PostgreSQL transaction advisory lock on `organization:events`, followed by the counter check and atomic upsert. Ingestion stops at 105%; 70/90/95/100 warnings are surfaced in Billing, emailed to owners and admins (`usage_warning_emails`), and shown as a header pill from 80%. |
 | Projects | Organization create, setup and project-create transactions call `EntitlementService.lockAndAssertAvailable`. | PostgreSQL transaction advisory lock on `organization:projects` serializes the count and insert. Excess projects retained after downgrade are read-only through `assertProjectWritable`. |
 | Members | Add, invite and invite-accept flows call the organization seat check. | PostgreSQL transaction advisory lock on `organization:members` serializes active-member plus pending-invite capacity. Excess memberships are retained and restricted after downgrade. |
 | AI insights | `AiService` reserves usage before calling the model provider. | `UsageService.consume` locks `organization:aiInsights` and increments atomically, preventing concurrent paid model calls from crossing quota. |

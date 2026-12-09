@@ -11,9 +11,13 @@ type DashboardPlan = 'free' | 'pro' | 'self_hosted' | null;
 interface PlanContextValue {
   plan: DashboardPlan;
   billingPeriod: 'monthly' | 'yearly' | null;
+  /** This month's event usage for the organization; null when unlimited or not loaded. */
+  eventUsage: { used: number; limit: number } | null;
 }
 
-export const PlanContext = createContext<PlanContextValue>({ plan: null, billingPeriod: null });
+const EMPTY_PLAN: PlanContextValue = { plan: null, billingPeriod: null, eventUsage: null };
+
+export const PlanContext = createContext<PlanContextValue>(EMPTY_PLAN);
 
 export function useDashboardPlan() {
   return useContext(PlanContext);
@@ -22,7 +26,7 @@ export function useDashboardPlan() {
 
 export function DashboardPlanProvider({ projectId, children }: { projectId?: string | null; children: ReactNode }) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const [value, setValue] = useState<PlanContextValue>({ plan: null, billingPeriod: null });
+  const [value, setValue] = useState<PlanContextValue>(EMPTY_PLAN);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,11 +42,16 @@ export function DashboardPlanProvider({ projectId, children }: { projectId?: str
       const result = await response.json() as {
         plan?: DashboardPlan;
         subscription?: { billingPeriod?: 'monthly' | 'yearly' | null } | null;
+        usage?: { events?: number | null } | null;
+        limits?: { events?: number | null } | null;
       };
       if (!cancelled) {
+        const used = result.usage?.events;
+        const limit = result.limits?.events;
         setValue({
           plan: result.plan ?? null,
-          billingPeriod: result.subscription?.billingPeriod ?? null
+          billingPeriod: result.subscription?.billingPeriod ?? null,
+          eventUsage: typeof used === 'number' && typeof limit === 'number' && limit > 0 ? { used, limit } : null
         });
       }
     };

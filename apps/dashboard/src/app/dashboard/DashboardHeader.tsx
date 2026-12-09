@@ -12,6 +12,7 @@ import { MobileNav } from './MobileNav';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { DashboardDialog } from './DashboardDialog';
 import { FeedbackButton } from './FeedbackButton';
+import { useDashboardPlan } from './DashboardPlan';
 import { toast } from '@/lib/toast';
 import { type ProjectHealth, healthLogsHref, useProjectHealth } from '@/lib/health';
 
@@ -117,6 +118,9 @@ export function DashboardHeader({
               <span className="truncate">{pill.label}</span>
             </Link>
 
+            {/* Monthly event allowance nearly used: a quiet nudge, not a banner */}
+            <EventUsagePill projectId={projectId} />
+
             {/* 2. Feedback to the TraceIQ team */}
             <FeedbackButton projectId={projectId} />
 
@@ -220,6 +224,36 @@ export function DashboardHeader({
         </DashboardDialog>
       ) : null}
     </>
+  );
+}
+
+/** Show the usage pill from this share of the monthly event allowance. */
+const EVENT_USAGE_PILL_PERCENT = 80;
+
+function EventUsagePill({ projectId }: { projectId?: string | null }) {
+  const { eventUsage } = useDashboardPlan();
+  if (!eventUsage) return null;
+  const percent = Math.floor(eventUsage.used / eventUsage.limit * 100);
+  if (percent < EVENT_USAGE_PILL_PERCENT) return null;
+  const reached = percent >= 100;
+  const href = projectId
+    ? `/dashboard/settings/billing?projectId=${encodeURIComponent(projectId)}`
+    : '/dashboard/settings/billing';
+  const title = `${eventUsage.used.toLocaleString()} of ${eventUsage.limit.toLocaleString()} events used this month. ${
+    reached ? 'Ingestion stops at 105%.' : 'Upgrade to keep ingestion uninterrupted.'}`;
+  return (
+    <Link
+      href={href}
+      title={title}
+      className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:opacity-90 ${
+        reached ? PILL_TONE.outage : 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300'}`}
+    >
+      <span className="relative flex size-2 shrink-0">
+        <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-75 ${reached ? 'bg-rose-400' : 'bg-amber-400'}`} />
+        <span className={`relative inline-flex size-2 rounded-full ${reached ? 'bg-rose-500' : 'bg-amber-500'}`} />
+      </span>
+      <span className="whitespace-nowrap">{reached ? 'Event limit reached' : 'Approaching event limit'} · {percent}%</span>
+    </Link>
   );
 }
 

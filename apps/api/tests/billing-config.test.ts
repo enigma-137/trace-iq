@@ -16,7 +16,7 @@ describe('canonical plan catalogue', () => {
       features: { publicDashboards: true }
     });
     expect(CLOUD_BILLING_POLICY).toMatchObject({
-      eventUsageWarningPercentages: [70, 90, 100],
+      eventUsageWarningPercentages: [70, 90, 95, 100],
       eventIngestionStopPercentage: 105,
       failedPaymentGraceDays: 7,
       deleteDataOrResourcesForPaymentFailure: false,
