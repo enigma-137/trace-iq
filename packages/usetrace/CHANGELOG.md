@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Setup installs `traceiq-sdk-js@^0.5.0`, which no longer records other analytics tools' requests as API calls.
+
 ## 0.6.0
 
 - `--yes` (also `-y`, `--non-interactive`) runs setup without prompting, even when a coding assistant's shell
