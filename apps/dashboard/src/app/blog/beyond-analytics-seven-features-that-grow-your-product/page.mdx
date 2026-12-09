@@ -1,0 +1,115 @@
+import { BlogPostLayout } from '@/components/BlogPostLayout'
+
+export const post = {
+  title: 'Beyond Analytics: Seven TraceIQ Features That Help You Grow Your Product',
+  description: 'Funnels, feature flags, synthetic monitors, experiments, surveys, cohorts and retention: what each one is for, and how they turn the events you already send into better product decisions.',
+  lede: 'Counting events and catching errors tells you what happened. The features below help you decide what to do next, and most of them work from the events your app is already sending.',
+  date: '2026-12-09',
+  readTime: '5 min read',
+  tag: 'Guide'
+}
+
+export const metadata = { title: post.title, description: post.description }
+
+<BlogPostLayout {...post}>
+
+Most teams start with TraceIQ for the basics: page views, custom events, errors and API performance. That is the foundation, and it answers "what is happening in my product right now?"
+
+But the questions that grow a product are different:
+
+- Where are people giving up?
+- Do they come back?
+- Is this new feature safe to ship to everyone?
+- Which version works better?
+- What do users actually think?
+- Is sign-up still working at 3 a.m.?
+
+TraceIQ has a feature for each of these. Here is what each one does and when to reach for it.
+
+---
+
+## 1. Funnels: find where people give up
+
+A funnel follows people through steps in order, for example *viewed product → started checkout → paid*, and shows how many make it through each step and where the rest drop off.
+
+**Why it matters:** total sign-ups or total purchases can look healthy while one step quietly loses half your users. A funnel points at that step, so you fix the leak instead of guessing.
+
+Click any step to see exactly who reached it or dropped off, with links to their timelines and replays. If a step shows zero, **Debug** tells you whether the event name has a typo or was never sent.
+
+→ [Read the funnels docs](/docs?page=funnels)
+
+## 2. Retention: see whether people come back
+
+Retention groups people by the week they first showed up and shows what share of them came back one, two, three weeks later. There is nothing to set up; it works from the events you already send.
+
+**Why it matters:** growth that doesn't stick is a leaky bucket. A curve that flattens out means people who stay, stay. One that keeps falling toward zero points to a problem in their first weeks, and that is usually worth more than more sign-ups.
+
+→ [Read the retention docs](/docs?page=retention)
+
+## 3. Cohorts: understand groups, not averages
+
+A cohort is a saved group of users defined by filters, such as *Pro plan users in Nigeria* or *people who used export this month*.
+
+**Why it matters:** averages hide the story. Your overall retention might be flat while paying users retain twice as well as free ones. Save a cohort once, then open its retention or filter other views by it, instead of re-entering the same filters every time. Send traits like `plan` with `identify()` so you can segment by them.
+
+→ [Read the cohorts docs](/docs?page=cohorts)
+
+## 4. Feature flags: ship safely, roll out gradually
+
+Feature flags let you turn a feature on for a slice of users (5%, then 25%, then everyone) or for a specific segment, without redeploying.
+
+**Why it matters:** shipping to everyone at once makes every release a gamble. With flags you release to a few people first, watch for error spikes in TraceIQ, and roll back in one click if something breaks. Rollouts are sticky, so raising a flag from 25% to 50% keeps everyone who already had the feature and only adds new people.
+
+Because flags live in the same place as your events, TraceIQ records who was exposed and lets you compare how they behaved against everyone else.
+
+→ [Read the feature flags docs](/docs?page=flags)
+
+## 5. Experiments: let the data pick the winner
+
+An experiment splits people between two or more variants, such as a green or a blue checkout button, and measures which one gets more people to a goal event such as `checkout_completed`.
+
+**Why it matters:** opinions are cheap, and a design that "feels better" can quietly convert worse. Experiments show the conversion rate and uplift for each variant against your current version, and once enough people have taken part, TraceIQ tells you whether the difference is statistically significant. Then you declare a winner and ship it with confidence.
+
+Use a feature flag for a plain on/off rollout; use an experiment when you want to compare.
+
+→ [Read the experiments docs](/docs?page=experiments)
+
+## 6. Surveys: ask users directly
+
+Surveys let you ask questions inside your app: an NPS score after onboarding, a rating after checkout, or an open question about a new feature. You can target them to people with a specific property (for example, `plan = pro`) or show them right after a specific event.
+
+**Why it matters:** analytics tell you *what* people do; surveys tell you *why*. A funnel shows people leaving at checkout; a one-question survey there can tell you it's the shipping cost. Answers are linked to each person's profile, so you can read feedback next to what they actually did.
+
+→ [Read the surveys docs](/docs?page=surveys)
+
+## 7. Synthetic monitors: catch breakages before users do
+
+A synthetic monitor is a scripted visit to your app that runs on a schedule in a real browser. It signs up, logs in or checks out like a user would, and tells you which step broke.
+
+**Why it matters:** error monitoring only sees problems once real users hit them. If sign-up breaks at 3 a.m. and nobody tries until 9, you lose six hours of new customers without an error ever being sent. A synthetic monitor finds it on the next run, with a screenshot, console messages and network requests from the moment it failed.
+
+You don't have to write the steps by hand: open a funnel or a session replay and click **Convert to Synthetic Monitor**.
+
+→ [Read the synthetic monitors docs](/docs?page=synthetic-monitors)
+
+---
+
+## How they work together
+
+Each feature is useful on its own, but they are strongest together, because they all read the same data:
+
+1. A **funnel** shows people dropping off at checkout.
+2. A **survey** at that step tells you why.
+3. You build a fix behind a **feature flag** and run an **experiment** against the current version.
+4. **Cohorts** and **retention** show whether the people who got the winning version keep coming back.
+5. A **synthetic monitor** makes sure checkout keeps working after you ship.
+
+And if you would rather ask than click, [Ask TraceIQ](/blog/meet-ask-traceiq) can investigate across funnels, flags, retention, cohorts and more in plain language.
+
+## Getting started
+
+Funnels, retention and cohorts work as soon as events are flowing. Feature flags, experiments and surveys need a few lines of SDK code, and a synthetic monitor needs your app's URL and the steps to follow, which you can copy from a funnel or a replay. The [docs](/docs) walk through each one step by step.
+
+You already have the data. These features help you use it.
+
+</BlogPostLayout>
