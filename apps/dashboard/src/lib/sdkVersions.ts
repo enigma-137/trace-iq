@@ -5,7 +5,7 @@
  * source of truth for publishing; this file keeps user-facing copy in sync.
  */
 export const SDK_VERSIONS = {
-  javascript: "0.4.0",
+  javascript: "0.5.0",
   node: "0.3.0",
   reactNative: "0.3.0",
   flutter: "0.1.0",

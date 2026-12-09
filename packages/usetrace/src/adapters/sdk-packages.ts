@@ -7,7 +7,7 @@ import path from 'node:path';
  */
 export const SDK_PACKAGES = {
   /** Browser SDK: Next.js, React, plain web apps. */
-  browser: { name: 'traceiq-sdk-js', range: '^0.4.0' },
+  browser: { name: 'traceiq-sdk-js', range: '^0.5.0' },
   /** Server SDK for Node.js 18+. */
   node: { name: 'traceiq-node', range: '^0.3.0' }
 } as const;

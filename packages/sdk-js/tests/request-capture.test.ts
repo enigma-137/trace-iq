@@ -200,4 +200,31 @@ describe('browser request capture filtering', () => {
     everything.internals.recordRequest('GET', 'https://app.test/about', 200, 80, undefined, () => 'text/html');
     expect(everything.track).toHaveBeenCalledTimes(1);
   });
+
+  it('skips other analytics and tracking tools unless include lists them', () => {
+    const { internals } = capturing();
+    for (const url of [
+      'https://k.clarity.ms/collect',
+      'https://gateway.umami.is/api/send',
+      'https://www.google-analytics.com/g/collect?v=2',
+      'https://region1.analytics.google.com/g/collect',
+      'https://www.facebook.com/tr?id=1&ev=PageView',
+      'https://o123.ingest.sentry.io/api/4/envelope/',
+      'https://api-iam.intercom.io/messenger/web/ping',
+      'https://browser-intake-datadoghq.com/api/v2/rum'
+    ]) {
+      expect(internals.shouldCaptureRequest(url), url).toBe(false);
+    }
+    // Look-alike and ordinary hosts are still the app's own calls.
+    expect(internals.shouldCaptureRequest('https://notclarity.ms/collect')).toBe(true);
+    expect(internals.shouldCaptureRequest('https://graph.facebook.com/v19.0/me')).toBe(true);
+    expect(internals.shouldCaptureRequest('https://api.app.test/analytics/events')).toBe(true);
+
+    const optedIn = capturing({ include: ['clarity.ms', 'https://api.app.test'] }).internals;
+    expect(optedIn.shouldCaptureRequest('https://k.clarity.ms/collect')).toBe(true);
+    expect(optedIn.shouldCaptureRequest('https://gateway.umami.is/api/send')).toBe(false);
+
+    const pages = capturing({ includePageRequests: true }).internals;
+    expect(pages.shouldCaptureRequest('https://k.clarity.ms/collect')).toBe(false);
+  });
 });

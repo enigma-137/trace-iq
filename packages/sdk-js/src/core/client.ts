@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type MetricType } from 'web-vitals';
 import { ReplayRecorder } from './replay.js';
+import { isThirdPartyTelemetryHost } from './third-party-hosts.js';
 
 const DEFAULT_ENDPOINT = 'http://localhost:4000';
 const ANONYMOUS_ID_STORAGE_KEY = 'traceiq.anonymousId';
@@ -591,6 +592,9 @@ export class BrowserTraceIQClient implements TraceIQClient {
     const config = this.requestCaptureConfig();
     if (config.exclude?.some((pattern) => matchesUrl(pattern, url))) return false;
     if (config.include && config.include.length > 0) return config.include.some((pattern) => matchesUrl(pattern, url));
+    // Other analytics/tracking tools' beacons are their telemetry, not this app's
+    // API; recording them only spends the event allowance. `include` brings one back.
+    if (isThirdPartyTelemetryUrl(url, this.getLocation()?.origin)) return false;
     if (config.includePageRequests) return true;
     if (header && (header('rsc') !== null || header('next-router-prefetch') !== null)) return false;
     return !isFrameworkOrAssetUrl(url, this.getLocation()?.origin);
@@ -1308,7 +1312,7 @@ export class BrowserTraceIQClient implements TraceIQClient {
       release: this.options?.release || undefined,
       sdk: {
         name: 'traceiq-sdk-js',
-        version: '0.4.0'
+        version: '0.5.0'
       },
       timezone: this.getTimezone()
     };
@@ -1549,6 +1553,15 @@ function safeHeader(getHeader: (name: string) => string | null, name: string): s
     return getHeader(name) ?? null;
   } catch {
     return null;
+  }
+}
+
+function isThirdPartyTelemetryUrl(rawUrl: string, base?: string): boolean {
+  try {
+    const parsed = new URL(rawUrl, base ?? 'http://localhost');
+    return isThirdPartyTelemetryHost(parsed.host, parsed.pathname);
+  } catch {
+    return false;
   }
 }
 
