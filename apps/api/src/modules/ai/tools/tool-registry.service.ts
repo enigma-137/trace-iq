@@ -17,6 +17,7 @@ import {
 } from './tool.interface';
 import { AiToolDefinition } from '../providers/ai-provider.interface';
 import { PRODUCT_GUIDE, searchProductGuide } from './product-guide';
+import { dashboardLinks } from '../dashboard-links';
 
 @Injectable()
 export class ToolRegistryService {
@@ -68,7 +69,7 @@ export class ToolRegistryService {
             type: 'event',
             id: 'project_overview',
             title: 'Project Overview',
-            url: `/dashboard`,
+            url: dashboardLinks.home(),
             summary: `Project totals: ${overview.totals.events24h.toLocaleString()} events in last 24h, ${overview.totals.users.toLocaleString()} active users.`
           }
         ];
@@ -104,7 +105,7 @@ export class ToolRegistryService {
           type: 'funnel',
           id: f.id,
           title: f.name,
-          url: `/dashboard/funnels?funnelId=${encodeURIComponent(f.id)}`,
+          url: dashboardLinks.funnel(f.id),
           summary: `${f.name} (${f.stepCount} steps)`
         }));
 
@@ -162,7 +163,7 @@ export class ToolRegistryService {
             type: 'funnel',
             id: funnelId,
             title: results.funnel.name,
-            url: `/dashboard/funnels?funnelId=${encodeURIComponent(funnelId)}`,
+            url: dashboardLinks.funnel(funnelId),
             summary: `Conversion: ${data.overallConversionRatePercent}% (${lastStep}/${firstStep} completed)`,
             data
           }
@@ -217,7 +218,7 @@ export class ToolRegistryService {
             type: 'event',
             id: event,
             title: `Event: ${event}`,
-            url: `/dashboard/insights/trends?event=${encodeURIComponent(event)}`,
+            url: dashboardLinks.newInsight(),
             summary: `${totalOccurrences.toLocaleString()} occurrences in last ${days} days.`
           }
         ];
@@ -260,7 +261,7 @@ export class ToolRegistryService {
           type: 'error',
           id: `${issue.type}:${issue.message}`,
           title: `${issue.type}: ${issue.message.slice(0, 50)}`,
-          url: `/dashboard/errors?type=${encodeURIComponent(issue.type)}&message=${encodeURIComponent(issue.message)}`,
+          url: dashboardLinks.errorIssue(issue.type, issue.message),
           summary: `${issue.occurrences} occurrences across ${issue.affectedUsers} users.`
         }));
 
@@ -322,7 +323,7 @@ export class ToolRegistryService {
             type: 'error',
             id: `${type}:${message}`,
             title: `${type}: ${message.slice(0, 50)}`,
-            url: `/dashboard/errors?type=${encodeURIComponent(type)}&message=${encodeURIComponent(message)}`,
+            url: dashboardLinks.errorIssue(type, message),
             summary: `${detail.totals.occurrences} occurrences affecting ${detail.totals.users} users.`,
             data
           }
@@ -373,7 +374,7 @@ export class ToolRegistryService {
           type: 'api_endpoint',
           id: `${ep.method} ${ep.path}`,
           title: `${ep.method} ${ep.path}`,
-          url: `/dashboard/monitoring?path=${encodeURIComponent(ep.path)}`,
+          url: dashboardLinks.requestsForEndpoint({ method: ep.method, path: ep.path, days }),
           summary: `${ep.count} requests, ${ep.errors} errors, p95 ${ep.p95Ms}ms`
         }));
 
@@ -415,7 +416,7 @@ export class ToolRegistryService {
           type: 'feature_flag',
           id: f.id,
           title: `Flag: ${f.name || f.key}`,
-          url: `/dashboard/flags/${encodeURIComponent(f.id)}`,
+          url: dashboardLinks.flag(f.id),
           summary: `${f.enabled ? 'Enabled' : 'Disabled'} (${f.rolloutPercentage}% rollout)`
         }));
 
@@ -464,7 +465,7 @@ export class ToolRegistryService {
             type: 'feature_flag',
             id: flag.id,
             title: flag.name || flag.key,
-            url: `/dashboard/flags/${encodeURIComponent(flag.id)}`,
+            url: dashboardLinks.flag(flag.id),
             summary: `Flag "${flag.key}": ${flag.enabled ? 'Enabled' : 'Disabled'} at ${flag.rolloutPercentage}% rollout.`,
             data
           }
@@ -527,7 +528,7 @@ export class ToolRegistryService {
             type: 'user',
             id: profile.id,
             title: profile.displayName || `User ${profile.id.slice(0, 8)}`,
-            url: `/dashboard/users/${encodeURIComponent(profile.id)}`,
+            url: dashboardLinks.user(profile.id),
             summary: `${profile.displayName} — ${profile.eventCount} events, ${profile.sessionCount} sessions.`
           }
         ];
@@ -576,7 +577,7 @@ export class ToolRegistryService {
             type: 'user',
             id: userId,
             title: `User Timeline: ${userId.slice(0, 12)}`,
-            url: `/dashboard/users/${encodeURIComponent(userId)}`,
+            url: dashboardLinks.user(userId),
             summary: `${items.length} recent timeline events.`
           }
         ];
@@ -632,7 +633,7 @@ export class ToolRegistryService {
           type: 'session_replay',
           id: r.id,
           title: `Replay: Session ${r.sessionId ? r.sessionId.slice(0, 8) : r.id.slice(0, 8)}`,
-          url: `/dashboard/replays/${encodeURIComponent(r.id)}`,
+          url: dashboardLinks.replay(r.id),
           summary: `Duration: ${r.durationSeconds}s, ${r.eventCount} events.`
         }));
 
@@ -670,7 +671,7 @@ export class ToolRegistryService {
           type: 'webhook',
           id: w.id,
           title: `Webhook: ${w.name}`,
-          url: `/dashboard/webhooks/${encodeURIComponent(w.id)}`,
+          url: dashboardLinks.webhooks(),
           summary: `Status: ${w.status}, Failures: ${w.failureCount}`
         }));
 
@@ -711,7 +712,7 @@ export class ToolRegistryService {
           type: 'alert',
           id: a.id,
           title: `Alert: ${a.name}`,
-          url: `/dashboard/alerts`,
+          url: dashboardLinks.alerts(),
           summary: `Status: ${a.lastStatus} (Current: ${a.lastValue ?? 'N/A'}, Threshold: ${a.threshold})`
         }));
 
@@ -753,7 +754,7 @@ export class ToolRegistryService {
             type: 'retention',
             id: 'retention_matrix',
             title: 'User Retention Matrix',
-            url: `/dashboard/insights/retention`,
+            url: dashboardLinks.retention(),
             summary: `Weekly retention across ${cohorts.length} cohorts.`
           }
         ];
@@ -789,7 +790,7 @@ export class ToolRegistryService {
           type: 'cohort',
           id: c.id,
           title: `Cohort: ${c.name}`,
-          url: `/dashboard/cohorts`,
+          url: dashboardLinks.cohorts(),
           summary: `${c.name} (${c.filtersCount} conditions)`
         }));
 
