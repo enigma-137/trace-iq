@@ -5,6 +5,7 @@ import type { SavedInsightsService, InsightType } from '../../insights/saved-ins
 import type { FunnelsService } from '../../funnels/funnels.service';
 import type { AnalyticsService } from '../../analytics/analytics.service';
 import { ToolExecutionContext } from '../tools/tool.interface';
+import { dashboardLinks } from '../dashboard-links';
 
 /**
  * Tools that let Ask TraceIQ change things in the dashboard, for the user who asked.
@@ -327,7 +328,7 @@ const createFeatureFlag: AskActionTool = {
     const created = await flags.create(ctx.user, { ...input, projectId: ctx.projectId });
     return {
       summary: `Created flag "${created.key}" in ${created.environment}${input.enabled ? ', turned on' : ', off'}.`,
-      url: `/dashboard/flags/${encodeURIComponent(created.id)}`,
+      url: dashboardLinks.flag(created.id),
       data: created
     };
   }
@@ -403,7 +404,7 @@ const updateFeatureFlag: AskActionTool = {
     const flags = need(services.flags, 'Feature flags');
     const flagId = String(input.flagId);
     await flags.update(ctx.user, flagId, { ...(input.changes as Record<string, unknown>), projectId: ctx.projectId });
-    return { summary: `Updated flag "${input.key}".`, url: `/dashboard/flags/${encodeURIComponent(flagId)}` };
+    return { summary: `Updated flag "${input.key}".`, url: dashboardLinks.flag(flagId) };
   }
 };
 
@@ -463,7 +464,7 @@ const createDashboard: AskActionTool = {
     }
     return {
       summary: `Created dashboard "${created.name}" with ${widgets.length} chart${widgets.length === 1 ? '' : 's'}.`,
-      url: `/dashboard/dashboards/${encodeURIComponent(created.id)}`,
+      url: dashboardLinks.dashboard(created.id),
       data: { id: created.id, name: created.name }
     };
   }
@@ -506,7 +507,7 @@ const addDashboardWidget: AskActionTool = {
       layout: widgetLayout(Number(input.position) || 0),
       newInsight: { name: spec.title, type: spec.type, query: spec.query, visualization: spec.visualization }
     });
-    return { summary: `Added "${spec.title}" to "${input.dashboardName}".`, url: `/dashboard/dashboards/${encodeURIComponent(dashboardId)}` };
+    return { summary: `Added "${spec.title}" to "${input.dashboardName}".`, url: dashboardLinks.dashboard(dashboardId) };
   }
 };
 
@@ -545,7 +546,7 @@ const saveInsight: AskActionTool = {
       query: spec.query,
       visualization: spec.visualization
     });
-    return { summary: `Saved insight "${saved.name}".`, url: `/dashboard/insights/${encodeURIComponent(saved.id)}`, data: { id: saved.id } };
+    return { summary: `Saved insight "${saved.name}".`, url: dashboardLinks.insight(saved.id), data: { id: saved.id } };
   }
 };
 
@@ -606,7 +607,7 @@ const createFunnel: AskActionTool = {
     });
     return {
       summary: `Created funnel "${created.name}" with ${created.stepCount} steps.`,
-      url: `/dashboard/funnels/${encodeURIComponent(created.id)}`,
+      url: dashboardLinks.funnel(created.id),
       data: { id: created.id }
     };
   }
@@ -668,7 +669,7 @@ const updateFunnel: AskActionTool = {
       steps: input.steps as FunnelStepInput[],
       projectId: ctx.projectId
     });
-    return { summary: `Updated funnel "${updated.name}".`, url: `/dashboard/funnels/${encodeURIComponent(funnelId)}` };
+    return { summary: `Updated funnel "${updated.name}".`, url: dashboardLinks.funnel(funnelId) };
   }
 };
 
