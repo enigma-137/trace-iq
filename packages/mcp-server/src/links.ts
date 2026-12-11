@@ -89,7 +89,12 @@ const LINKS: Record<string, LinkBuilder> = {
   list_webhooks: section('/dashboard/webhooks'),
   list_webhook_deliveries: section('/dashboard/webhooks'),
   retry_webhook_delivery: section('/dashboard/webhooks'),
-  test_webhook: section('/dashboard/webhooks')
+  test_webhook: section('/dashboard/webhooks'),
+  export_events: section('/dashboard/export'),
+  email_export: section('/dashboard/export'),
+  import_events: section('/dashboard/import'),
+  list_import_jobs: section('/dashboard/import'),
+  cancel_import_job: section('/dashboard/import')
 };
 
 /** Absolute dashboard URL for a tool's result, keeping the project selected. */

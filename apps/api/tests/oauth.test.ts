@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ALLOWED_SCOPE_SET, MCP_READ_SCOPES, MCP_WRITE_SCOPES } from '../src/modules/auth/scopes';
 import { grantableScopes, OAuthError, redirectUriMatches, validateRedirectUri, verifyPkce } from '../src/modules/oauth/oauth.logic';
 import { OAuthService } from '../src/modules/oauth/oauth.service';
+import { MCP_SCOPES as MCP_TOOL_SCOPES } from '../../../packages/mcp-server/src/scopes';
 
 /** Just enough of Postgres for the OAuth tables. */
 function fakeDatabase() {
@@ -72,6 +73,11 @@ describe('scopes', () => {
   it('lets tokens carry every scope the MCP tools need', () => {
     for (const scope of [...MCP_READ_SCOPES, ...MCP_WRITE_SCOPES]) expect(ALLOWED_SCOPE_SET.has(scope), scope).toBe(true);
     for (const scope of ['experiments:read', 'surveys:write', 'replays:read']) expect(ALLOWED_SCOPE_SET.has(scope)).toBe(true);
+  });
+
+  it('can grant every scope an MCP tool needs, so no tool is unusable over the hosted server', () => {
+    const grantable = new Set([...MCP_READ_SCOPES, ...MCP_WRITE_SCOPES]);
+    expect(MCP_TOOL_SCOPES.filter((scope) => !grantable.has(scope))).toEqual([]);
   });
 
   it('grants reads by default and writes only when allowed', () => {

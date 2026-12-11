@@ -47,8 +47,8 @@ type CreateTokenResponse = TokenRecord & {
  * Mirrors ALLOWED_SCOPES in apps/api/src/modules/auth/scopes.ts.
  * Keep the two lists in sync — the API rejects anything it does not recognise.
  *
- * `mcp: false` marks scopes the API enforces but that no MCP tool uses (raw export
- * is too large for model context; source maps are uploaded by build tools).
+ * `mcp: false` marks scopes the API enforces but that no MCP tool uses (status pages
+ * are managed in the dashboard; source maps are uploaded by build tools).
  */
 type ScopeGroup = {
   key: string;
@@ -82,8 +82,8 @@ const SCOPE_GROUPS: ScopeGroup[] = [
     mcp: true
   },
   { key: 'status_pages', label: 'Status page', read: 'status_pages:read', write: 'status_pages:write', mcp: false },
-  { key: 'exports', label: 'Exports', read: 'exports:read', mcp: false },
-  { key: 'imports', label: 'Imports (CLI event imports)', write: 'imports:write', mcp: false },
+  { key: 'exports', label: 'Exports', read: 'exports:read', mcp: true },
+  { key: 'imports', label: 'Imports (CLI and MCP event imports)', write: 'imports:write', mcp: true },
   { key: 'sourcemaps', label: 'Source map uploads', write: 'sourcemaps:write', mcp: false }
 ];
 
@@ -106,7 +106,8 @@ const MCP_READ_SCOPES = [
   'surveys:read',
   'replays:read',
   'webhooks:read',
-  'synthetic_monitors:read'
+  'synthetic_monitors:read',
+  'exports:read'
 ];
 
 const MCP_WRITE_SCOPES = [
@@ -120,7 +121,8 @@ const MCP_WRITE_SCOPES = [
   'experiments:write',
   'surveys:write',
   'webhooks:write',
-  'synthetic_monitors:write'
+  'synthetic_monitors:write',
+  'imports:write'
 ];
 
 const presets = [

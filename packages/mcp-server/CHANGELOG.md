@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0
+
+- Export and import events from your assistant:
+  - `export_events` returns raw events for a date range, optionally one event, up to 1,000 rows. Needs `exports:read`.
+  - `email_export` emails the full export (up to 50,000 rows) as a CSV or JSON attachment. It goes to your own
+    email unless you name another address, which asks you to confirm. Needs `exports:read`.
+  - `import_events` imports up to 500 events per call in TraceIQ or PostHog format, and asks you to confirm.
+    Needs `imports:write`.
+  - `list_import_jobs` and `cancel_import_job` follow or stop imports started from the dashboard or CLI.
+    Needs `imports:write`.
+- File uploads and PostHog imports stay in the dashboard and CLI.
+- The hosted server can now be granted `exports:read` (with read access) and `imports:write` (when you allow
+  changes). Apps connected before this release need to reconnect to use these tools.
+
 ## 0.10.0
 
 - New `setup_project` tool, so you can ask a coding assistant to "set up TraceIQ for this project". The server

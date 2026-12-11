@@ -60,7 +60,8 @@ export const MCP_READ_SCOPES = [
   'surveys:read',
   'replays:read',
   'webhooks:read',
-  'synthetic_monitors:read'
+  'synthetic_monitors:read',
+  'exports:read'
 ];
 
 /** Scopes the MCP server's write tools use. Granted only when the user allows changes. */
@@ -75,5 +76,6 @@ export const MCP_WRITE_SCOPES = [
   'experiments:write',
   'surveys:write',
   'webhooks:write',
-  'synthetic_monitors:write'
+  'synthetic_monitors:write',
+  'imports:write'
 ];

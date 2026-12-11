@@ -325,6 +325,19 @@ Rather than returning raw API payloads, these tools generate concise, structured
 
 ---
 
+## Export and import
+
+- `export_events`: raw events for a date range (and optionally one event), up to 1,000 rows (`exports:read`)
+- `email_export`: the full export, up to 50,000 rows, as a CSV or JSON email attachment (`exports:read`).
+  Sending it to an address other than your own asks you to confirm.
+- `import_events`: import up to 500 events per call, in TraceIQ or PostHog format (`imports:write`). Asks you to confirm.
+- `list_import_jobs`, `cancel_import_job`: follow or stop imports started from the dashboard or CLI (`imports:write`)
+
+File uploads and PostHog imports stay in the dashboard and the CLI: a file can't be sent as tool arguments, and a
+PostHog import would pass your PostHog API key through the assistant.
+
+---
+
 ## Prompts
 
 The server also ships prompts, which clients such as Claude show as slash commands:

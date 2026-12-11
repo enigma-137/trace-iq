@@ -40,6 +40,15 @@ const CONFIRMATIONS: Record<string, (args: JsonObject) => string | null> = {
   },
   setup_project: (args) =>
     `Add a write key to ${typeof args.projectId === 'string' ? `TraceIQ project "${args.projectId}"` : 'your TraceIQ project'} so your assistant can install TraceIQ in this repo? Existing keys keep working.`,
+  email_export: (args) =>
+    typeof args.recipientEmail === 'string' && args.recipientEmail.trim()
+      ? `Email an export of raw event data (users, properties) to ${args.recipientEmail.trim()}?`
+      : null,
+  import_events: (args) =>
+    `Import ${Array.isArray(args.events) ? args.events.length : 'these'} ${String(args.format ?? '')} events into ${
+      typeof args.projectId === 'string' ? `project "${args.projectId}"` : 'your default project'
+    }? They become part of the project's history for everyone.`,
+  cancel_import_job: (args) => `Stop import job ${name(args, 'jobId')}? Events it already imported stay.`,
   set_survey_status: (args) => `Set survey ${name(args, 'surveyId')} to "${String(args.status ?? '')}"? This changes whether users see it.`
 };
 

@@ -2150,7 +2150,7 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
 
         <h3 className={h3}>What the assistant can do</h3>
         <P>
-          The server has 69 tools. Each one needs the matching scope (for example <Mono>funnels:read</Mono> or{' '}
+          The server has 74 tools. Each one needs the matching scope (for example <Mono>funnels:read</Mono> or{' '}
           <Mono>flags:write</Mono>); ask the assistant to run <Mono>whoami</Mono> to see which tools your connection can
           use.
         </P>
@@ -2164,6 +2164,7 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
             ['Dashboards and cohorts', 'list_dashboards, get_dashboard, create_dashboard, add_dashboard_widget, list_cohorts, create_cohort, delete_cohort'],
             ['Flags, alerts and links', 'list_feature_flags, create_feature_flag, update_feature_flag, toggle_feature_flag, list_alerts, create_alert, set_alert_enabled, delete_alert, list_links, get_link_stats, create_link'],
             ['Monitors and webhooks', 'list_synthetic_monitors, get_synthetic_monitor_runs, run_synthetic_monitor, set_synthetic_monitor_paused, list_webhooks, list_webhook_deliveries, retry_webhook_delivery, test_webhook'],
+            ['Export and import', 'export_events, email_export, import_events, list_import_jobs, cancel_import_job'],
             ['Account and setup', 'list_projects, whoami, setup_project']
           ]}
         />
@@ -2183,7 +2184,7 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
         <P>
           Reads never change anything. Tools that change data say so, and in apps that support it the server asks you to
           confirm before it deletes a funnel, alert or cohort, toggles a feature flag, or changes an experiment or survey
-          status, or adds a write key for setup_project. If you decline, nothing changes. Organization settings, personal access
+          status, imports events, stops an import, emails an export to someone other than you, or adds a write key for setup_project. If you decline, nothing changes. Organization settings, personal access
           tokens and revoking or rotating write keys are not available through MCP. When a call fails for lack of a scope, the error names the scopes the tool needs.
         </P>
       </Section>
