@@ -26,6 +26,8 @@ export interface EntitlementSnapshot {
     status: string;
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
+    /** When Pro access ends if a past-due payment isn't made; null unless past due. */
+    gracePeriodEndsAt: string | null;
     billingChange: {
       status: 'pending' | 'failed';
       targetBillingPeriod: 'monthly' | 'yearly';
@@ -150,6 +152,9 @@ export class EntitlementService {
         status: row.status,
         currentPeriodEnd: row.current_period_end ?? null,
         cancelAtPeriodEnd: row.cancel_at_period_end ?? false,
+        gracePeriodEndsAt: row.status === 'past_due'
+          ? new Date(this.graceEndTime(row.grace_period_ends_at, row.subscription_updated_at)).toISOString()
+          : null,
         billingChange: row.subscription_change_status
           && row.subscription_change_target_billing_period
           && row.subscription_change_requested_at ? {
@@ -307,13 +312,15 @@ export class EntitlementService {
 
   private isPaidStatus(status: string | null, graceEnd: string | null, updatedAt: string | null) {
     if (status === 'active' || status === 'trialing') return true;
-    if (status === 'past_due') {
-      const fallbackGraceEnd = updatedAt
-        ? new Date(updatedAt).getTime() + CLOUD_BILLING_POLICY.failedPaymentGraceDays * 86_400_000
-        : 0;
-      return (graceEnd ? new Date(graceEnd).getTime() : fallbackGraceEnd) > Date.now();
-    }
+    if (status === 'past_due') return this.graceEndTime(graceEnd, updatedAt) > Date.now();
     return false;
+  }
+
+  private graceEndTime(graceEnd: string | null, updatedAt: string | null) {
+    if (graceEnd) return new Date(graceEnd).getTime();
+    return updatedAt
+      ? new Date(updatedAt).getTime() + CLOUD_BILLING_POLICY.failedPaymentGraceDays * 86_400_000
+      : 0;
   }
 
   private async assertFeatureAvailable(

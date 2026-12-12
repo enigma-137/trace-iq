@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Sidebar } from './Sidebar';
 import { DashboardHeader } from './DashboardHeader';
 import { DashboardPlanProvider } from './DashboardPlan';
+import { BillingNotices } from './BillingNotices';
 import { AskTraceIQProvider } from '@/components/ai/AskTraceIQContext';
 import { StepUpDialogHost } from './StepUpDialogHost';
 import { AskTraceIQDrawer } from '@/components/ai/AskTraceIQDrawer';
@@ -71,6 +72,7 @@ export function DashboardShell({
                     Local single-user mode · Authentication is disabled. Keep this instance bound to your own machine.
                   </div>
                 ) : null}
+                <BillingNotices projectId={projectId} />
                 {children}
               </div>
             </section>
