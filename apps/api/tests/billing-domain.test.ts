@@ -92,6 +92,7 @@ describe('EntitlementService', () => {
       .mockResolvedValueOnce(result([])) };
     const withinGrace = await new EntitlementService(withinGraceDb as never, { deploymentMode: 'cloud' }).getSnapshot('org_1');
     expect(withinGrace.plan).toBe('pro');
+    expect(withinGrace.subscription?.gracePeriodEndsAt).toBe('2026-09-08T00:00:00.000Z');
 
     vi.setSystemTime(new Date('2026-09-09T00:00:00Z'));
     const expiredGraceDb = { query: vi.fn()

@@ -237,7 +237,7 @@ export function BillingPanel({ projectId, billingResult, requestedCheckout }: { 
         {yearlyChangeFailed ? <Notice tone="error">The scheduled yearly billing change could not be completed. Your monthly plan remains active; retry the change or manage your billing details.</Notice> : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
         {warningThreshold ? (
-          <Notice tone={warningThreshold >= 100 ? 'error' : 'warning'}>
+          <Notice tone={warningThreshold >= 95 ? 'error' : 'warning'}>
             You have used {Math.floor(eventPercent)}% of this month’s event allowance.
             {warningThreshold >= 100
               ? ' The 5% grace buffer is active; ingestion stops at 105%. Upgrade to avoid dropped events.'
