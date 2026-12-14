@@ -20,7 +20,9 @@ export class AlertsController {
   async create(@Body() body: CreateAlertRequest, @Headers('authorization') authorization?: string) {
     const user = await this.authService.getDashboardUser(authorization);
     this.authService.requireScope(user, 'alerts:write');
-    this.authService.requireStepUpIfEnrolled(user);
+    // An alert sends data out, so a dashboard session needs a recent second factor when the account has one.
+    // Access tokens (the MCP server) are let through: creating one already requires that check.
+    if (user.authMethod !== 'pat') this.authService.requireStepUpIfEnrolled(user);
     return this.alertsService.create(user, body);
   }
 

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tools } from '../../../packages/mcp-server/src/tools';
 import { validateArgs } from '../../../packages/mcp-server/src/validate';
+import { AlertsController } from '../src/modules/alerts/alerts.controller';
 import { AlertsService, CreateAlertRequest } from '../src/modules/alerts/alerts.service';
+import { AuthService, DashboardUser } from '../src/modules/auth/auth.service';
 import { affected, mockDatabase } from './helpers/mock-db';
 
 /**
@@ -43,5 +45,32 @@ describe('MCP create_alert against AlertsService', () => {
     const { db, createAlert } = setup();
     await expect(createAlert({ ...base, ...destination })).resolves.toMatchObject({ name: 'Checkout failures' });
     expect(db.queryCalls(/INSERT INTO alerts/)).toHaveLength(1);
+  });
+});
+
+describe('who may create an alert', () => {
+  function controller(user: Partial<DashboardUser>) {
+    const auth = new AuthService({} as never);
+    vi.spyOn(auth, 'getDashboardUser').mockResolvedValue({ id: 'usr_1', ...user } as DashboardUser);
+    const create = vi.fn().mockResolvedValue({ id: 'alt_1' });
+    return { create, post: () => new AlertsController(auth, { create } as never).create({ ...base, emailRecipients: ['ops@example.com'] }) };
+  }
+
+  it('accepts an access token with alerts:write', async () => {
+    const { create, post } = controller({ authMethod: 'pat', scopes: ['alerts:write'] });
+    await expect(post()).resolves.toEqual({ id: 'alt_1' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a token that can only read alerts', async () => {
+    const { create, post } = controller({ authMethod: 'pat', scopes: ['alerts:read'] });
+    await expect(post()).rejects.toThrow(/alerts:write/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('still asks a dashboard session for its second factor when the account has one', async () => {
+    const { create, post } = controller({ authMethod: 'supabase', amr: [], factors: [{ status: 'verified' }] as never });
+    await expect(post()).rejects.toThrow(/Step-up authentication is required/);
+    expect(create).not.toHaveBeenCalled();
   });
 });
