@@ -54,7 +54,7 @@ export default async function RequestsPage({
           href={withProjectId('/dashboard/api-performance', canonicalProjectId)}
           className="text-xs font-semibold text-neutral-700 underline-offset-4 hover:underline dark:text-slate-300"
         >
-          API performance overview →
+          API performance &amp; security →
         </Link>
       </div>
 

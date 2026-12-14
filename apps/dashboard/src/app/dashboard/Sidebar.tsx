@@ -313,7 +313,7 @@ export function Sidebar({ active, userEmail, projectId, organizationId }: Sideba
                             href={withProjectId(item.href, projectId)}
                           >
                             <NavIcon name={item.key} />
-                            <span className="truncate">{item.label}</span>
+                            <span className="min-w-0 leading-snug">{item.label}</span>
                           </Link>
                         );
                       })}

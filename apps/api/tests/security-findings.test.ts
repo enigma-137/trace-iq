@@ -264,12 +264,20 @@ describe('FindingsService', () => {
   it('adds guidance, counts regressions as open, and says which checks can run', async () => {
     const { service } = make(
       (text) => /GROUP BY 1/.test(text)
-        ? rows([{ status: 'open', total: 2 }, { status: 'regressed', total: 1 }])
+        ? rows([
+            { status: 'open', severity: 'high', ruleId: 'risky_cors', total: 2 },
+            { status: 'regressed', severity: 'low', ruleId: 'path_probing', total: 1 },
+            { status: 'resolved', severity: 'high', ruleId: 'risky_cors', total: 4 }
+          ])
         : rows([{ id: 'sf_1', ruleId: 'risky_cors' }]),
       { enabled: true, captureHeaders: true, captureBodies: false }
     );
     const result = await service.list(user, {});
-    expect(result.counts).toMatchObject({ all: 3, open: 3, regressed: 1 });
+    expect(result.counts).toMatchObject({ all: 7, open: 3, regressed: 1, resolved: 4 });
+    // The total follows every filter; severity counts follow all but the severity one.
+    expect(await service.list(user, { status: 'open' })).toMatchObject({ total: 3, severityCounts: { critical: 0, high: 2, low: 1 } });
+    expect(await service.list(user, { status: 'open', severity: 'low' })).toMatchObject({ total: 1, severityCounts: { high: 2, low: 1 } });
+    expect(await service.list(user, { rule: 'risky_cors' })).toMatchObject({ total: 6, severityCounts: { high: 6, low: 0 } });
     expect(result.findings[0]).toMatchObject({ title: 'Risky CORS configuration', fix: expect.any(String) });
     const active = Object.fromEntries(result.checks.map((check) => [check.requires, check.active]));
     expect(active).toEqual({ metadata: true, headers: true, bodies: false });

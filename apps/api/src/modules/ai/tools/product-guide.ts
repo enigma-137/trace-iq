@@ -233,7 +233,7 @@ export const PRODUCT_GUIDE: ProductGuideTopic[] = [
     title: 'Monitor API performance',
     keywords: ['api performance', 'latency', 'p99', 'endpoint', 'slow requests', 'requests'],
     summary: 'API performance shows latency, error rate and throughput per endpoint from server-side telemetry.',
-    steps: ['Send API telemetry from your backend SDK, or set autoCaptureRequests: true in the web SDK.', 'Open API performance to see slow and failing endpoints.'],
+    steps: ['Send API telemetry from your backend SDK, or set autoCaptureRequests: true in the web SDK.', 'Open API performance & security to see slow and failing endpoints.'],
     route: '/dashboard/api-performance',
     docs: '/docs?page=api-performance'
   },

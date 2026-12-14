@@ -3,11 +3,11 @@ import { redirect } from 'next/navigation';
 import { DashboardShell } from '../DashboardShell';
 import { withProjectId } from '../nav';
 import { dashboardGet, requireDashboardSession } from '@/lib/dashboard';
-import { buildApiFlowGraph } from '@/lib/apiFlowGraph';
 import { requestsHrefForEndpoint, type RequestSort } from '@/lib/requests';
-import { DashCard, KpiStrip, RangeTabs } from '@/components/dashboard/DashCard';
-import { SvgNodeFlowGraph } from '@/components/charts/SvgNodeFlowGraph';
-import { AddCurrentViewToDashboardButton } from '@/components/dashboards/AddCurrentViewToDashboardButton';
+import { DEFAULT_FINDING_FILTERS, findingsApiQuery, type FindingsResponse, type SecurityFinding } from '@/lib/security';
+import { DashCard, KpiStrip, RangeTabs, type Kpi } from '@/components/dashboard/DashCard';
+import { EndpointList } from './EndpointList';
+import { SecurityFindings } from './SecurityFindings';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,11 +35,9 @@ interface ApiPerformanceResponse {
   days: number;
   source?: TimingSource;
   sources?: { server: number; client: number };
-  summary: { totalRequests: number; errorCount: number; networkErrorCount?: number; errorRate: number; p50?: number; p95: number; avg: number };
+  summary: { totalRequests: number; errorCount: number; networkErrorCount?: number; errorRate: number; p95: number };
   highestLatency: EndpointRow[];
   highestError: ErrorRow[];
-  mostRequests: EndpointRow[];
-  leastRequests: EndpointRow[];
 }
 
 const SOURCES: Array<{ label: string; value: TimingSource }> = [
@@ -55,6 +53,9 @@ const RANGES = [
   { label: '30d', value: '30' }
 ];
 
+/** How many endpoints each list can page through. */
+const ENDPOINTS_LISTED = '50';
+
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
@@ -68,19 +69,31 @@ export default async function ApiPerformancePage({
   const days = firstParam(searchParams.days) ?? '7';
   const projectId = firstParam(searchParams.projectId);
   const requestedSource = firstParam(searchParams.source);
-  const apiParams = new URLSearchParams({ days });
+  const findingId = firstParam(searchParams.finding);
+  const apiParams = new URLSearchParams({ days, endpoints: ENDPOINTS_LISTED });
   if (projectId) apiParams.set('projectId', projectId);
   if (requestedSource) apiParams.set('source', requestedSource);
-  const { data, error } = await dashboardGet<ApiPerformanceResponse>(
-    `/v1/dashboard/api-performance?${apiParams.toString()}`,
-    token
-  );
+
+  // Either half can fail without taking the other down.
+  const [{ data, error }, security, linked] = await Promise.all([
+    dashboardGet<ApiPerformanceResponse>(`/v1/dashboard/api-performance?${apiParams.toString()}`, token),
+    dashboardGet<FindingsResponse>(`/v1/dashboard/security/findings?${findingsApiQuery(DEFAULT_FINDING_FILTERS, projectId)}`, token),
+    findingId
+      ? dashboardGet<{ finding: SecurityFinding }>(
+          `/v1/dashboard/security/findings/${encodeURIComponent(findingId)}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`,
+          token
+        )
+      : null
+  ]);
 
   if (!projectId && data?.project?.id) {
-    redirect(`/dashboard/api-performance?${new URLSearchParams({ days, projectId: data.project.id })}`);
+    const params = new URLSearchParams({ days, projectId: data.project.id });
+    if (requestedSource) params.set('source', requestedSource);
+    if (findingId) params.set('finding', findingId);
+    redirect(`/dashboard/api-performance?${params.toString()}`);
   }
 
-  const canonicalProjectId = data?.project?.id ?? projectId;
+  const canonicalProjectId = data?.project?.id ?? projectId ?? null;
   const source: TimingSource = data?.source ?? 'all';
   const sourceCounts = data?.sources ?? { server: 0, client: 0 };
   const pageHref = (params: { days?: string; source?: string }) => {
@@ -92,257 +105,137 @@ export default async function ApiPerformancePage({
 
   const summary = data?.summary;
   const hasData = (summary?.totalRequests ?? 0) > 0;
-  const slowest = data?.highestLatency?.[0];
-  const { columns, connections } = buildApiFlowGraph(data);
+  const link = { days, projectId: canonicalProjectId, source };
 
   return (
-    <DashboardShell
-      active="api-performance"
-      title="API performance"
-      userEmail={user.email}
-      projectId={canonicalProjectId}
-    >
-      <div className="grid gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-xl text-sm text-neutral-500 dark:text-slate-400">
-            Latency, errors, and traffic per endpoint. Click an endpoint to open its{' '}
-            <Link
-              className="font-medium text-neutral-900 underline underline-offset-2 dark:text-white"
-              href={withProjectId('/dashboard/requests', canonicalProjectId)}
-            >
-              requests
-            </Link>
-            .
-          </p>
-          <div className="flex items-center gap-2">
-            {sourceCounts.server > 0 && sourceCounts.client > 0 ? (
-              <RangeTabs ranges={SOURCES} active={source} hrefFor={(value) => pageHref({ source: value })} />
-            ) : null}
-            <RangeTabs ranges={RANGES} active={days} hrefFor={(value) => pageHref({ days: value })} />
-            <AddCurrentViewToDashboardButton
-              title="API Requests & Latency"
-              type="api_performance"
-              chartType="line"
-              query={{ event: '$api_request', days, interval: days === '1' ? 'hour' : 'day' }}
-              dateConfig={{ days }}
-              projectId={canonicalProjectId}
-            />
-          </div>
-        </div>
-
-        {error ? (
-          <div className="rounded-lg border border-red-200 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
-            {error}
-          </div>
-        ) : null}
-
-        {hasData && source !== 'server' && sourceCounts.client > 0 ? (
-          <div className="rounded-lg border border-amber-200 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-            {source === 'client' ? 'These are' : 'This view includes'} browser timings: the full round trip from the
-            visitor&apos;s device (DNS, TLS, network distance to your host, queueing), so they run far higher than the
-            handler time your host reports.{' '}
-            {sourceCounts.server === 0 ? (
-              <>
-                Add <code className="font-mono text-xs">traceiq.middleware()</code> to your server to see server-side
-                response times.
-              </>
-            ) : null}
-          </div>
-        ) : null}
-
-        {!hasData ? (
-          <DashCard title="No API requests yet">
-            <p className="text-sm text-neutral-500 dark:text-slate-400">
-              Add <code className="font-mono text-xs">traceiq.middleware()</code> to your server, or enable{' '}
-              <code className="font-mono text-xs">autoCaptureRequests</code> in the browser SDK. Requests are recorded as{' '}
-              <code className="font-mono text-xs">$api_request</code> events.{' '}
-              <Link className="font-medium text-neutral-900 underline underline-offset-2 dark:text-white" href="/docs?page=api-performance">
-                Read the docs
-              </Link>
-            </p>
-          </DashCard>
-        ) : (
-          <>
-            <KpiStrip
-              items={[
-                { label: 'Requests', value: (summary?.totalRequests ?? 0).toLocaleString(), hint: `Last ${rangeLabel(days)}` },
-                {
-                  label: 'Error rate',
-                  value: `${summary?.errorRate ?? 0}%`,
-                  hint: summary?.networkErrorCount
-                    ? `${(summary.errorCount ?? 0).toLocaleString()} failed · ${summary.networkErrorCount.toLocaleString()} got no response`
-                    : `${(summary?.errorCount ?? 0).toLocaleString()} failed (4xx/5xx or no response)`
-                },
-                { label: 'Median latency', value: formatMs(summary?.p50 ?? 0), hint: 'Half of requests are faster' },
-                { label: 'p95 latency', value: formatMs(summary?.p95 ?? 0), hint: '95% of requests are faster' },
-                { label: 'Avg latency', value: formatMs(summary?.avg ?? 0), hint: slowest ? `Slowest: ${slowest.method} ${slowest.path}` : 'Mean response time' }
-              ]}
-            />
-
-            <div className="grid gap-5 lg:grid-cols-2">
-              <EndpointPanel
-                title="Slowest endpoints"
-                subtitle="By p95 response time"
-                rows={data?.highestLatency ?? []}
-                metric="p95"
-                link={{ days, projectId: canonicalProjectId, sort: 'duration', source }}
-              />
-              <ErrorPanel
-                title="Most errors"
-                subtitle="4xx and 5xx responses"
-                rows={data?.highestError ?? []}
-                link={{ days, projectId: canonicalProjectId, source }}
-              />
-              <EndpointPanel
-                title="Busiest endpoints"
-                subtitle="By request volume"
-                rows={data?.mostRequests ?? []}
-                metric="avg"
-                link={{ days, projectId: canonicalProjectId, source }}
-              />
-              <EndpointPanel
-                title="Quietest endpoints"
-                subtitle="Fewest requests"
-                rows={data?.leastRequests ?? []}
-                metric="avg"
-                link={{ days, projectId: canonicalProjectId, source }}
-              />
+    <DashboardShell active="api-performance" title="API performance & security" userEmail={user.email} projectId={canonicalProjectId}>
+      <div className="grid gap-12 pb-10">
+        <section aria-labelledby="performance" className="grid gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="performance" className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+              Performance
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {sourceCounts.server > 0 && sourceCounts.client > 0 ? (
+                <RangeTabs ranges={SOURCES} active={source} hrefFor={(value) => pageHref({ source: value })} />
+              ) : null}
+              <RangeTabs ranges={RANGES} active={days} hrefFor={(value) => pageHref({ days: value })} />
             </div>
+          </div>
 
-            <SvgNodeFlowGraph
-              compact
-              title="Request flow"
-              subtitle={`How requests move through ${columns.length} layers across ${connections.length} paths`}
-              columns={columns}
-              connections={connections}
+          {error ? (
+            <div className="rounded-lg border border-red-200 px-4 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+              {error}
+            </div>
+          ) : !hasData ? (
+            <DashCard title="No API requests in this period">
+              <p className="text-sm text-neutral-500 dark:text-slate-400">
+                Add <code className="font-mono text-xs">traceiq.middleware()</code> to your server, or enable{' '}
+                <code className="font-mono text-xs">autoCaptureRequests</code> in the browser SDK.{' '}
+                <Link className="font-medium text-neutral-900 underline underline-offset-2 dark:text-white" href="/docs?page=api-performance">
+                  Read the docs
+                </Link>
+              </p>
+            </DashCard>
+          ) : (
+            <>
+              <KpiStrip items={kpis(summary as ApiPerformanceResponse['summary'], days, security.data)} />
+              {source !== 'server' && sourceCounts.client > 0 ? (
+                <p className="text-xs text-neutral-500 dark:text-slate-400">
+                  {source === 'client' ? 'These are' : 'This includes'} browser timings. They cover the full trip from the visitor&apos;s
+                  device, so they run higher than your server&apos;s own response times.
+                  {sourceCounts.server === 0 ? (
+                    <>
+                      {' '}
+                      Add <code className="font-mono">traceiq.middleware()</code> to your server to see those.
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <EndpointList
+                  key={`Slowest endpoints ${days} ${source}`}
+                  title="Slowest endpoints"
+                  valueHeader="p95"
+                  rows={(data?.highestLatency ?? []).map((row) => ({
+                    method: row.method,
+                    path: row.path,
+                    status: row.status,
+                    value: formatMs(row.p95),
+                    href: requestsHrefForEndpoint({ ...link, method: row.method, path: row.path, sort: 'duration' as RequestSort })
+                  }))}
+                />
+                <EndpointList
+                  key={`Most errors ${days} ${source}`}
+                  title="Most errors"
+                  valueHeader="Count"
+                  empty="No failed requests in this period."
+                  rows={(data?.highestError ?? []).map((row) => ({
+                    method: row.method,
+                    path: row.path,
+                    status: row.status,
+                    value: row.count.toLocaleString('en'),
+                    href: requestsHrefForEndpoint({
+                      ...link,
+                      method: row.method,
+                      path: row.path,
+                      status: row.status ? String(row.status) : undefined
+                    })
+                  }))}
+                />
+              </div>
+            </>
+          )}
+        </section>
+
+        <section id="security" aria-labelledby="security-heading" className="scroll-mt-20 border-t border-neutral-200 pt-10 dark:border-slate-800">
+          {security.data ? (
+            <SecurityFindings
+              key={`${canonicalProjectId}:${findingId ?? ''}`}
+              projectId={canonicalProjectId}
+              initial={security.data}
+              linked={linked?.data?.finding ?? null}
             />
-          </>
-        )}
+          ) : (
+            <>
+              <h2 id="security-heading" className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-white">
+                Security
+              </h2>
+              <p className="mt-2 text-sm text-neutral-500 dark:text-slate-400">{security.error ?? 'Could not load security findings.'}</p>
+            </>
+          )}
+        </section>
       </div>
     </DashboardShell>
   );
 }
 
-interface RowLink {
-  days: string;
-  projectId?: string | null;
-  sort?: RequestSort;
-  source?: string;
-}
-
-function EndpointPanel({
-  title,
-  subtitle,
-  rows,
-  metric,
-  link
-}: {
-  title: string;
-  subtitle: string;
-  rows: EndpointRow[];
-  metric: 'p95' | 'avg';
-  link: RowLink;
-}) {
-  return (
-    <Panel title={title} subtitle={subtitle} valueHeader={metric === 'p95' ? 'p95' : 'Avg'} empty={rows.length === 0}>
-      {rows.map((row) => (
-        <Link
-          key={`${row.method}\n${row.path}`}
-          href={requestsHrefForEndpoint({ method: row.method, path: row.path, ...link })}
-          className={rowClass}
-          title={`Open ${row.method} ${row.path} in Requests`}
-        >
-          <MethodPill method={row.method} />
-          <span className="flex min-w-0 items-center gap-2">
-            <code className="truncate font-mono text-xs text-neutral-800 dark:text-slate-200">{row.path}</code>
-            <StatusDot status={row.status} />
-          </span>
-          <span className="text-right text-xs tabular-nums text-neutral-600 dark:text-slate-400">
-            {formatMs(metric === 'p95' ? row.p95 : row.avg)}
-          </span>
-        </Link>
-      ))}
-    </Panel>
-  );
-}
-
-function ErrorPanel({ title, subtitle, rows, link }: { title: string; subtitle: string; rows: ErrorRow[]; link: RowLink }) {
-  return (
-    <Panel title={title} subtitle={subtitle} valueHeader="Count" empty={rows.length === 0}>
-      {rows.map((row) => (
-        <Link
-          key={`${row.method}\n${row.path}\n${row.status}`}
-          href={requestsHrefForEndpoint({
-            method: row.method,
-            path: row.path,
-            status: row.status ? String(row.status) : undefined,
-            ...link
-          })}
-          className={rowClass}
-          title={`Open failing ${row.method} ${row.path} requests`}
-        >
-          <MethodPill method={row.method} />
-          <span className="flex min-w-0 items-center gap-2">
-            <code className="truncate font-mono text-xs text-neutral-800 dark:text-slate-200">{row.path}</code>
-            <StatusDot status={row.status} />
-          </span>
-          <span className="text-right text-xs tabular-nums text-neutral-600 dark:text-slate-400">{row.count.toLocaleString()}</span>
-        </Link>
-      ))}
-    </Panel>
-  );
-}
-
-const rowClass =
-  'grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 transition hover:bg-neutral-50 dark:hover:bg-slate-900/60';
-
-function Panel({
-  title,
-  subtitle,
-  valueHeader,
-  empty,
-  children
-}: {
-  title: string;
-  subtitle: string;
-  valueHeader: string;
-  empty: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <DashCard title={title} description={subtitle} actions={<span className="text-xs text-neutral-400 dark:text-slate-500">{valueHeader}</span>} padded={false}>
-      {empty ? (
-        <p className="px-4 py-6 text-center text-sm text-neutral-500 dark:text-slate-500">Nothing in this range.</p>
-      ) : (
-        <div className="divide-y divide-neutral-100 dark:divide-slate-800">{children}</div>
-      )}
-    </DashCard>
-  );
-}
-
-function MethodPill({ method }: { method: string }) {
-  return (
-    <span className="font-mono text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-slate-400">
-      {method}
-    </span>
-  );
-}
-
-function StatusDot({ status }: { status: number }) {
-  // Status codes are the one place we break the monochrome palette: green = success,
-  // red = failure, since that convention reads instantly.
-  const color =
-    status >= 400 || status === 0
-      ? 'bg-red-500'
-      : status >= 200
-        ? 'bg-emerald-500'
-        : 'bg-neutral-400 dark:bg-slate-600';
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-neutral-400 dark:text-slate-500">
-      <span className={`inline-block h-1.5 w-1.5 rounded-full ${color}`} aria-hidden />
-      {status === 0 ? 'No response' : status || '—'}
-    </span>
-  );
+function kpis(summary: ApiPerformanceResponse['summary'], days: string, security: FindingsResponse | null): Kpi[] {
+  const failed = summary.errorCount.toLocaleString('en');
+  const items: Kpi[] = [
+    { label: 'Requests', value: summary.totalRequests.toLocaleString('en'), hint: `Last ${rangeLabel(days)}` },
+    {
+      label: 'Error rate',
+      value: `${summary.errorRate}%`,
+      hint: summary.networkErrorCount
+        ? `${failed} failed · ${summary.networkErrorCount.toLocaleString('en')} got no response`
+        : `${failed} failed (4xx/5xx or no response)`
+    },
+    { label: 'p95 latency', value: formatMs(summary.p95), hint: '95% of requests are faster' }
+  ];
+  // A zero here would read as "safe", so say nothing while the checks are off.
+  if (security && (security.detectionEnabled || security.counts.open > 0)) {
+    items.push({
+      label: 'Security findings',
+      value: security.counts.open.toLocaleString('en'),
+      hint: (
+        <a href="#security" className="underline underline-offset-2">
+          View open findings
+        </a>
+      )
+    });
+  }
+  return items;
 }
 
 function rangeLabel(days: string): string {
