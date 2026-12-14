@@ -4,7 +4,7 @@ import { DashboardUser } from '../auth/auth.service';
 import { ProjectsService } from '../projects/projects.service';
 import { RequestsService } from '../requests/requests.service';
 import { isDetectionEnabled } from './detection.service';
-import { FindingSeverity, RULES, RuleDefinition, RuleId, SEVERITY_RANK } from './detection-rules';
+import { FindingSeverity, RULES, RuleDefinition, RuleId, RuleRequirement, SEVERITY_RANK } from './detection-rules';
 
 type StoredFindingStatus = 'open' | 'resolved' | 'ignored';
 /** A resolved finding that was seen again is reported as `regressed`. */
@@ -135,7 +135,10 @@ export class FindingsService {
     return { finding: describe(result.rows[0]) };
   }
 
-  /** Every rule, and whether the project's capture settings give it the data it needs. */
+  /**
+   * Every rule, and whether the project sends the data it needs. `requires` names what is
+   * missing first: `server` when the rule needs a server SDK and none has sent requests lately.
+   */
   private async checks(projectId: string) {
     const capture = await this.requests.captureSettingsFor(projectId);
     const available = {
@@ -143,12 +146,18 @@ export class FindingsService {
       headers: Boolean(capture?.enabled && capture.captureHeaders),
       bodies: Boolean(capture?.enabled && capture.captureBodies)
     };
-    return Object.entries(RULES).map(([id, rule]) => ({
-      id,
-      title: rule.title,
-      requires: rule.requires,
-      active: available[rule.requires]
-    }));
+    const state = await this.database.query<{ hasServer: boolean }>(
+      `SELECT COALESCE(server_seen_at > now() - interval '30 days', false) AS "hasServer"
+       FROM security_detection_state WHERE project_id = $1`,
+      [projectId]
+    );
+    // Before the first run nothing is known, so nothing is reported as missing.
+    const browserOnly = state.rows[0]?.hasServer === false;
+    return Object.entries(RULES as Record<RuleId, RuleDefinition>).map(([id, rule]) => {
+      const needsServer = browserOnly && !rule.browser;
+      const requires: RuleRequirement | 'server' = needsServer ? 'server' : rule.requires;
+      return { id, title: rule.title, requires, active: !needsServer && available[rule.requires] };
+    });
   }
 
   private oneOf(name: string, value: string | undefined, allowed: readonly string[]): string | null {

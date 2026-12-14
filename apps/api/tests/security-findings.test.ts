@@ -15,7 +15,8 @@ import {
   errorDetailKind,
   hasCredentialHeader,
   mergeFindings,
-  secretParams
+  secretParams,
+  withoutServerDuplicates
 } from '../src/modules/security/detection-rules';
 import { DetectionService, MAX_FINDINGS_PER_PROJECT, detectionProjects } from '../src/modules/security/detection.service';
 import { FindingsService } from '../src/modules/security/findings.service';
@@ -69,6 +70,21 @@ describe('bursts', () => {
     expect(ruleIds(detectEndpointBursts([bucket({ serverErrors: 20 })]))).toEqual(['server_error_burst']);
     expect(detectEndpointBursts([bucket({ serverErrors: 5 })])).toEqual([]);
     expect(detectEndpointBursts([bucket({ total: 1000, serverErrors: 30 })])).toEqual([]);
+  });
+
+  it('rates browser bursts lower, and lowest when one session caused them', () => {
+    const inBrowser = (authSessions: number) =>
+      detectEndpointBursts([bucket({ total: 400, authFailures: 390, browser: { authSessions, errorSessions: 0 } })])[0];
+    expect(inBrowser(5)).toMatchObject({ severity: 'medium', evidence: { seenIn: 'browser', sessions: 5 } });
+    expect(inBrowser(1).severity).toBe('low');
+  });
+
+  it('keeps browser and server findings apart, and drops the browser copy of a server one', () => {
+    const [server] = detectEndpointBursts([bucket({ authFailures: 35 })]);
+    const [browser] = detectEndpointBursts([bucket({ authFailures: 35, browser: { authSessions: 2, errorSessions: 0 } })]);
+    const [other] = detectEndpointBursts([bucket({ route: '/pay', authFailures: 35, browser: { authSessions: 2, errorSessions: 0 } })]);
+    expect(browser.fingerprint).not.toBe(server.fingerprint);
+    expect(withoutServerDuplicates([browser, other], [server])).toEqual([other]);
   });
 });
 
@@ -209,7 +225,7 @@ describe('DetectionService', () => {
     });
     await new DetectionService(db as never).run(new Date('2026-12-14T10:11:30Z'));
     const moved = db.queryCalls('INSERT INTO security_detection_state');
-    expect(moved.map((call) => call.values)).toEqual([['p2', new Date('2026-12-14T10:10:00Z')]]);
+    expect(moved.map((call) => call.values)).toEqual([['p2', new Date('2026-12-14T10:00:00Z'), new Date('2026-12-14T10:10:00Z')]]);
   });
 
   it('stops adding findings at the project cap but still updates known ones', async () => {
@@ -257,6 +273,19 @@ describe('FindingsService', () => {
     expect(result.findings[0]).toMatchObject({ title: 'Risky CORS configuration', fix: expect.any(String) });
     const active = Object.fromEntries(result.checks.map((check) => [check.requires, check.active]));
     expect(active).toEqual({ metadata: true, headers: true, bodies: false });
+  });
+
+  it('says which checks need a server SDK when only browser requests arrive', async () => {
+    const checksWith = async (hasServer?: boolean) => {
+      const { service } = make((text) => (/server_seen_at/.test(text) && hasServer !== undefined ? rows([{ hasServer }]) : empty()));
+      return (await service.list(user, {})).checks;
+    };
+    const browserOnly = await checksWith(false);
+    expect(browserOnly.filter((check) => check.active).map((check) => check.id)).toEqual(['auth_failure_burst', 'server_error_burst']);
+    expect(browserOnly.filter((check) => check.requires === 'server')).toHaveLength(8);
+    for (const checks of [await checksWith(true), await checksWith()]) {
+      expect(checks.some((check) => check.requires === 'server')).toBe(false);
+    }
   });
 
   it('rejects unknown filters and statuses', async () => {

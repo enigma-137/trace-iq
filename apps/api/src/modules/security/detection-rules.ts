@@ -24,14 +24,17 @@ export interface RuleDefinition {
   description: string;
   fix: string;
   requires: RuleRequirement;
+  /** Also runs on requests recorded in the browser, which carry no headers, query or bodies. */
+  browser?: boolean;
 }
 
 export const RULES = {
   auth_failure_burst: {
     title: 'Burst of rejected requests',
-    description: 'One endpoint rejected many requests with 401 or 403 in five minutes. This can be password or token guessing, or a client stuck with an expired credential.',
+    description: 'One endpoint rejected many requests in five minutes: 401, 403, or a sign-in refused by Supabase. This can be password or token guessing, or a client stuck with an expired credential.',
     fix: 'Check who is sending the requests. Rate-limit the endpoint per account and per IP address, and lock or slow repeated sign-in failures.',
-    requires: 'metadata'
+    requires: 'metadata',
+    browser: true
   },
   path_probing: {
     title: 'Possible probing for hidden paths',
@@ -49,7 +52,8 @@ export const RULES = {
     title: 'Burst of server errors',
     description: 'A large share of requests to one endpoint failed with a 5xx status in five minutes. Malformed or hostile input can cause this, as can an ordinary outage.',
     fix: 'Look at the failing requests and their errors. Validate input before using it, and return a 4xx status for bad input.',
-    requires: 'metadata'
+    requires: 'metadata',
+    browser: true
   },
   missing_security_headers: {
     title: 'Security headers missing',
@@ -115,7 +119,7 @@ function finding(
   const method = place.method ?? null;
   const route = place.route ?? null;
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify([ruleId, place.service, method, route]))
+    .update(JSON.stringify([ruleId, place.service, method, route, ...(rest.evidence.seenIn === 'browser' ? ['browser'] : [])]))
     .digest('hex')
     .slice(0, 32);
   return { ruleId, fingerprint, service: place.service, method, route, ...rest };
@@ -168,6 +172,27 @@ export interface EndpointBucket {
   errorFirst: Date | null;
   errorLast: Date | null;
   errorSample: string | null;
+  /**
+   * Set for requests recorded in the browser. They show what visitors' browsers saw, so a
+   * finding from them is weaker than one from the server. `service` is then the host called.
+   */
+  browser?: { authSessions: number; errorSessions: number };
+}
+
+function authSeverity(bucket: EndpointBucket): FindingSeverity {
+  // One browser session rejected over and over is most often an expired sign-in being retried.
+  if (bucket.browser) return bucket.browser.authSessions > 1 ? 'medium' : 'low';
+  return bucket.authFailures >= AUTH_FAILURE_HIGH ? 'high' : 'medium';
+}
+
+/**
+ * Browser findings the server did not already report. With both SDKs installed, each
+ * request is recorded twice and the server's view is the better one.
+ */
+export function withoutServerDuplicates(browser: DetectedFinding[], server: DetectedFinding[]): DetectedFinding[] {
+  const key = (item: DetectedFinding) => JSON.stringify([item.ruleId, item.method, item.route]);
+  const reported = new Set(server.map(key));
+  return browser.filter((item) => !reported.has(key(item)));
 }
 
 export function detectEndpointBursts(buckets: EndpointBucket[]): DetectedFinding[] {
@@ -181,8 +206,13 @@ export function detectEndpointBursts(buckets: EndpointBucket[]): DetectedFinding
     ) {
       out.push(
         finding('auth_failure_burst', bucket, {
-          severity: bucket.authFailures >= AUTH_FAILURE_HIGH ? 'high' : 'medium',
-          evidence: { rejected: bucket.authFailures, total: bucket.total, windowMinutes: BUCKET_MS / 60_000 },
+          severity: authSeverity(bucket),
+          evidence: {
+            rejected: bucket.authFailures,
+            total: bucket.total,
+            windowMinutes: BUCKET_MS / 60_000,
+            ...(bucket.browser ? { seenIn: 'browser', sessions: bucket.browser.authSessions } : {})
+          },
           sampleRequestId: bucket.authSample,
           occurrences: bucket.authFailures,
           firstSeenAt: bucket.authFirst,
@@ -199,7 +229,12 @@ export function detectEndpointBursts(buckets: EndpointBucket[]): DetectedFinding
       out.push(
         finding('server_error_burst', bucket, {
           severity: 'low',
-          evidence: { failed: bucket.serverErrors, total: bucket.total, windowMinutes: BUCKET_MS / 60_000 },
+          evidence: {
+            failed: bucket.serverErrors,
+            total: bucket.total,
+            windowMinutes: BUCKET_MS / 60_000,
+            ...(bucket.browser ? { seenIn: 'browser', sessions: bucket.browser.errorSessions } : {})
+          },
           sampleRequestId: bucket.errorSample,
           occurrences: bucket.serverErrors,
           firstSeenAt: bucket.errorFirst,
