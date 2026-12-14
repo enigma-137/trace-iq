@@ -240,6 +240,28 @@ docker compose ps
 curl http://127.0.0.1:4000/health
 ```
 
+### Moving to the PostgreSQL 18 volume mount
+
+Earlier versions of `docker-compose.yml` mounted `postgres_data` at `/var/lib/postgresql/data`. PostgreSQL 18 keeps its data in `/var/lib/postgresql/18/docker`, so the mount is now `/var/lib/postgresql`. The next `docker compose up` (or automatic deploy) recreates the `postgres` container once, which takes the database offline for a few seconds.
+
+Before updating, check where your data is:
+
+```bash
+docker compose exec -T postgres psql -U traceiq -d traceiq -Atc "SHOW data_directory"
+docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}'
+```
+
+It is safe to update when the first command prints `/var/lib/postgresql/18/docker` and the second lists your `..._postgres_data` volume at `/var/lib/postgresql`. In any other case stop: the data is somewhere the new mount does not look. If another volume is at `/var/lib/postgresql`, take the backup above, update, then restore the backup into the new empty database. If the data directory is from PostgreSQL 17 or older, the new container refuses to start and changes nothing; follow the PostgreSQL major upgrade steps first.
+
+Take a backup either way. Afterwards, check that the data is there:
+
+```bash
+docker compose ps postgres
+docker compose exec -T postgres psql -U traceiq -d traceiq -Atc "SELECT count(*) FROM projects"
+```
+
+To go back, restore the old line in `docker-compose.yml` and run `docker compose up -d postgres`. Compose carries the `/var/lib/postgresql` mount over from the container it replaces, so do not remove the container first.
+
 ### Automatic deploys
 
 `.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it checks that at least 10 GB of disk is free, backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, applies migrations with the new `migrate` image, tags the images `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it migrates the sandbox database (`sandbox-migrate`, only a warning if it fails) and removes TraceIQ images no container uses and any build cache. Migrations run before any container is replaced, so a failed one fails the job with its output in the log and leaves the previous version running. Migrations that had already been applied in that run stay applied, so each one must also work with the previous version of the code. The job then waits for `/health`.
