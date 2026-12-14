@@ -11,6 +11,26 @@ export type AlertDestinations = {
 const cleanList = (value: JsonValue | undefined) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean) : [];
 
+export const isSecurityAlert = (args: JsonObject) => args.kind === 'security';
+
+/** Findings at this severity or higher are sent; the API's default, named so the user can confirm it. */
+export const minSeverity = (args: JsonObject) => (typeof args.minSeverity === 'string' ? args.minSeverity : 'high');
+
+/** What is missing before create_alert can run, or null. Checked before asking the user to confirm. */
+export function alertProblem(args: JsonObject): string | null {
+  if (!isSecurityAlert(args)) {
+    if (typeof args.eventName !== 'string' || !args.eventName.trim()) return 'Missing required argument "eventName" for a metric alert.';
+    if (typeof args.threshold !== 'number') return 'Missing required argument "threshold" for a metric alert.';
+  }
+  if (Object.keys(alertDestinations(args)).length === 0) {
+    return (
+      'Pick at least one destination: emailRecipients, webhookUrl, notificationGroupIds or chatChannelIds. ' +
+      'list_alerts returns the project’s notificationGroups and chatChannels.'
+    );
+  }
+  return null;
+}
+
 /**
  * Where create_alert sends, without blanks. The confirmation and the request both read this,
  * so what the user confirms is what is sent. Empty when no usable destination was given.

@@ -20,6 +20,8 @@ export class AlertsController {
   async create(@Body() body: CreateAlertRequest, @Headers('authorization') authorization?: string) {
     const user = await this.authService.getDashboardUser(authorization);
     this.authService.requireScope(user, 'alerts:write');
+    // A security alert sends findings out, so a token must be allowed to read them.
+    if (body?.kind === 'security') this.authService.requireScope(user, 'security:read');
     // An alert sends data out, so a dashboard session needs a recent second factor when the account has one.
     // Access tokens (the MCP server) are let through: creating one already requires that check.
     if (user.authMethod !== 'pat') this.authService.requireStepUpIfEnrolled(user);

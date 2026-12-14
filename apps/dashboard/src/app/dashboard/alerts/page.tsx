@@ -5,6 +5,7 @@ import { AlertsTabs, type AlertsTab } from './AlertsTabs';
 import type { ChatChannelOption } from './CreateAlertModal';
 import { DailyBriefPanel } from './DailyBriefPanel';
 import type { FilterCondition } from '@/components/SegmentFilters';
+import type { AlertKind } from '@/lib/alert-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,8 @@ interface AlertsResponse {
   project: { id: string } | null;
   alerts: Array<{
     id: string;
+    kind?: AlertKind;
+    minSeverity?: string | null;
     name: string;
     eventName: string;
     measure: string;
@@ -47,7 +50,7 @@ interface EventNamesResponse {
   eventNames: Array<{ eventName: string; total: number }>;
 }
 
-export default async function AlertsPage({ searchParams }: { searchParams: { tab?: string; projectId?: string } }) {
+export default async function AlertsPage({ searchParams }: { searchParams: { tab?: string; projectId?: string; new?: string } }) {
   const tab: AlertsTab = searchParams.tab === 'brief' ? 'brief' : 'alerts';
 
   if (tab === 'brief') {
@@ -84,6 +87,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: { tab
         notificationGroups={data?.notificationGroups ?? []}
         chatChannels={data?.chatChannels ?? []}
         alertsAvailable={data?.entitlement?.available !== false}
+        startWithSecurity={searchParams.new === 'security'}
       />
     </DashboardShell>
   );

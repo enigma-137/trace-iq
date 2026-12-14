@@ -57,6 +57,15 @@ describe('ruleSummary', () => {
   });
 });
 
+describe('security alerts', () => {
+  it('describes the severity level instead of a metric', () => {
+    const security = alert({ kind: 'security', minSeverity: 'medium', condition: 'new_finding' });
+    expect(ruleSummary(security)).toBe('API security findings · medium and above');
+    expect(humanReadableCondition(security)).toContain('comes back after being resolved');
+    expect(ruleSummary(alert({ kind: undefined }))).toContain('$api_request');
+  });
+});
+
 describe('humanReadableCondition', () => {
   it('keeps the full sentence for the details view, and now reads sum correctly', () => {
     expect(humanReadableCondition(alert())).toBe('Triggers when count of "$api_request" rises above 0 in a rolling 24 hours window.');

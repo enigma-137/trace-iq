@@ -148,7 +148,17 @@ export function SecurityFindings({
             </p>
           </div>
         </div>
-        <CheckStatus checks={checks} enabled={detectionEnabled} />
+        <div className="flex flex-wrap items-center gap-3">
+          <CheckStatus checks={checks} enabled={detectionEnabled} />
+          {detectionEnabled ? (
+            <Link
+              href={`/dashboard/alerts?new=security${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`}
+              className="inline-flex h-8 items-center rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Get alerts
+            </Link>
+          ) : null}
+        </div>
       </header>
 
       {detectionEnabled || counts.all === 0 ? null : (

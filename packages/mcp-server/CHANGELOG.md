@@ -6,6 +6,18 @@
   `chatChannelIds` (connected Telegram chats and Slack channels). TraceIQ requires at least one, and the tool had no
   way to give it, so every call failed. `list_alerts` returns the groups and channels with their ids.
 - Alerts send data out of TraceIQ, so `create_alert` asks you to confirm the destination in clients that support it.
+- `create_alert` also makes security alerts: `kind: "security"` with `minSeverity` (default high) reports new API
+  security findings. A token also needs `security:read` for these.
+- Creating an alert with an access token needs a TraceIQ API from this release or later; older ones refuse it.
+
+## 0.12.0
+
+- API security findings from your assistant:
+  - `list_security_findings` returns possible problems seen in recorded requests, most severe first, with the
+    endpoint, how to fix each one, and which checks are running. Needs `security:read`.
+  - `update_security_finding` resolves, ignores or reopens one. Needs `security:write`.
+- The hosted server can now be granted `security:read` (with read access) and `security:write` (when you allow
+  changes). Apps connected before this release need to reconnect to use these tools.
 
 ## 0.11.0
 

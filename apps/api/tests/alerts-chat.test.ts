@@ -216,7 +216,7 @@ describe('AlertsService with chat channels', () => {
     const { db, service: alerts } = service();
     await expect(alerts.create({ id: 'usr_1' } as never, { ...body, chatChannelIds: ['brc_t'] })).resolves.toMatchObject({ name: 'Checkout failures' });
     const insert = db.queryCalls(/INSERT INTO alerts/)[0];
-    expect(insert.values[insert.values.length - 1]).toEqual(['brc_t']);
+    expect(insert.values[14]).toEqual(['brc_t']);
     expect(chat.idsInProject).toHaveBeenCalledWith('proj_1', ['brc_t']);
   });
 

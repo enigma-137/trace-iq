@@ -46,6 +46,13 @@ describe('MCP create_alert against AlertsService', () => {
     await expect(createAlert({ ...base, ...destination })).resolves.toMatchObject({ name: 'Checkout failures' });
     expect(db.queryCalls(/INSERT INTO alerts/)).toHaveLength(1);
   });
+
+  it('creates a security alert', async () => {
+    const { db, createAlert } = setup();
+    await createAlert({ kind: 'security', minSeverity: 'medium', name: 'Findings', emailRecipients: ['ops@example.com'] });
+    const [insert] = db.queryCalls(/INSERT INTO alerts/);
+    expect(insert.values).toEqual(expect.arrayContaining(['security', 'medium']));
+  });
 });
 
 describe('who may create an alert', () => {
@@ -53,7 +60,7 @@ describe('who may create an alert', () => {
     const auth = new AuthService({} as never);
     vi.spyOn(auth, 'getDashboardUser').mockResolvedValue({ id: 'usr_1', ...user } as DashboardUser);
     const create = vi.fn().mockResolvedValue({ id: 'alt_1' });
-    return { create, post: () => new AlertsController(auth, { create } as never).create({ ...base, emailRecipients: ['ops@example.com'] }) };
+    return { create, post: (extra = {}) => new AlertsController(auth, { create } as never).create({ ...base, emailRecipients: ['ops@example.com'], ...extra }) };
   }
 
   it('accepts an access token with alerts:write', async () => {
@@ -66,6 +73,14 @@ describe('who may create an alert', () => {
     const { create, post } = controller({ authMethod: 'pat', scopes: ['alerts:read'] });
     await expect(post()).rejects.toThrow(/alerts:write/);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('lets a token create a security alert only if it can read findings', async () => {
+    const denied = controller({ authMethod: 'pat', scopes: ['alerts:write'] });
+    await expect(denied.post({ kind: 'security' })).rejects.toThrow(/security:read/);
+    expect(denied.create).not.toHaveBeenCalled();
+    const allowed = controller({ authMethod: 'pat', scopes: ['alerts:write', 'security:read'] });
+    await expect(allowed.post({ kind: 'security' })).resolves.toEqual({ id: 'alt_1' });
   });
 
   it('still asks a dashboard session for its second factor when the account has one', async () => {

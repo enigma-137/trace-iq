@@ -143,6 +143,7 @@ Examples:
 | `flags:read` | View feature flags |
 | `flags:write` | Toggle feature flags |
 | `errors:write` | Resolve, ignore or reopen error issues |
+| `security:read` / `security:write` | API security findings / resolve, ignore or reopen them |
 | `replays:read` | List session replays |
 | `dashboards:read` / `dashboards:write` | View dashboards / create dashboards and widgets |
 | `experiments:read` / `experiments:write` | Experiment results / create, start, pause or finish experiments |
@@ -235,6 +236,13 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
 
 ---
 
+## API security
+
+- `list_security_findings`: possible problems seen in recorded requests, how to fix them, and which checks are running (needs `security:read`)
+- `update_security_finding` (resolve, ignore or reopen; needs `security:write`)
+
+---
+
 ## Incidents and debugging
 
 - `get_today_story`: the plain-English story of the last 24 hours, including whether the backend recovered
@@ -260,7 +268,8 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
 - `list_alerts`
 - `create_alert`: watch an event and notify at least one destination: `emailRecipients`, `webhookUrl`,
   `notificationGroupIds` or `chatChannelIds` (`list_alerts` returns the ids for the last two). Asks you to confirm
-  the destination.
+  the destination. With `kind: "security"` it reports new API security findings at `minSeverity` or higher
+  (default high) instead of watching an event; the token also needs `security:read`.
 - `set_alert_enabled`
 - `delete_alert`
 

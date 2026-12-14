@@ -1,4 +1,4 @@
-import { alertDestinations } from './alert-destinations.js';
+import { alertDestinations, alertProblem, isSecurityAlert, minSeverity } from './alert-destinations.js';
 import { request } from './client.js';
 import { compactTimeline, shapeResponse } from './shape.js';
 import { Tool, JsonObject, JsonValue } from './types.js';
@@ -6,6 +6,7 @@ import { incidentTools } from './incident-tools.js';
 import { productTools } from './product-tools.js';
 import { accountTools } from './account-tools.js';
 import { dataTools } from './data-tools.js';
+import { securityTools } from './security-tools.js';
 
 const FLAG_OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'not_contains', 'exists', 'not_exists', 'in'];
 
@@ -930,7 +931,8 @@ export const tools: Tool[] = [
     name: 'create_alert',
     title: 'Create alert',
     description:
-      'Create a metric alert (e.g. "notify when signups drops by 20%"). Needs at least one destination: emailRecipients, ' +
+      'Create a metric alert (e.g. "notify when signups drops by 20%"), or with kind "security" an alert on new API security ' +
+      'findings at minSeverity or higher (the token also needs security:read). Needs at least one destination: emailRecipients, ' +
       'webhookUrl, notificationGroupIds or chatChannelIds. list_alerts returns the project’s notificationGroups and chatChannels ' +
       'with their ids. Use only destinations the user asked for; alerts send data out of TraceIQ, so the user is asked to confirm them.',
     requiredScopes: ['alerts:write'],
@@ -939,11 +941,22 @@ export const tools: Tool[] = [
       type: 'object',
       properties: {
         name: { type: 'string', description: 'Alert name.' },
-        eventName: { type: 'string', description: 'The event to watch.' },
+        kind: {
+          type: 'string',
+          enum: ['metric', 'security'],
+          default: 'metric',
+          description: 'metric watches an event; security reports new API security findings and ignores the event fields.'
+        },
+        minSeverity: {
+          type: 'string',
+          enum: ['low', 'medium', 'high', 'critical'],
+          description: 'Security alerts only: report findings at this severity or higher. Default high.'
+        },
+        eventName: { type: 'string', description: 'The event to watch. Required for metric alerts.' },
         measure: { type: 'string', enum: ['count', 'unique', 'sum', 'avg'], default: 'count' },
         property: { type: 'string', description: 'Property for sum/avg measures.' },
         condition: { type: 'string', enum: ['above', 'below', 'drops_by', 'spikes_by'], default: 'above' },
-        threshold: { type: 'number', description: 'Trigger threshold.' },
+        threshold: { type: 'number', description: 'Trigger threshold. Required for metric alerts.' },
         windowHours: { type: 'integer', default: 24, description: 'Evaluation window in hours.' },
         emailRecipients: { type: 'array', items: { type: 'string' }, description: 'Email addresses to notify.' },
         webhookUrl: { type: 'string', description: 'Public http(s) URL to POST to when the alert fires.' },
@@ -959,27 +972,24 @@ export const tools: Tool[] = [
         },
         projectId: { type: 'string', description: 'Optional project id.' }
       },
-      required: ['name', 'eventName', 'threshold'],
+      required: ['name'],
       additionalProperties: false
     },
     handler: async (args) => {
-      const destinations = alertDestinations(args);
-      if (Object.keys(destinations).length === 0) {
-        throw new Error(
-          'Pick at least one destination: emailRecipients, webhookUrl, notificationGroupIds or chatChannelIds. ' +
-            'list_alerts returns the project’s notificationGroups and chatChannels.'
-        );
+      const problem = alertProblem(args);
+      if (problem) throw new Error(problem);
+      const body: JsonObject = { name: args.name, ...alertDestinations(args) };
+      if (isSecurityAlert(args)) {
+        body.kind = 'security';
+        body.minSeverity = minSeverity(args);
+      } else {
+        body.eventName = args.eventName;
+        body.threshold = args.threshold;
+        if (args.measure !== undefined) body.measure = args.measure;
+        if (args.property !== undefined) body.property = args.property;
+        if (args.condition !== undefined) body.condition = args.condition;
+        if (args.windowHours !== undefined) body.windowHours = args.windowHours;
       }
-      const body: JsonObject = {
-        name: args.name,
-        eventName: args.eventName,
-        threshold: args.threshold,
-        ...destinations
-      };
-      if (args.measure !== undefined) body.measure = args.measure;
-      if (args.property !== undefined) body.property = args.property;
-      if (args.condition !== undefined) body.condition = args.condition;
-      if (args.windowHours !== undefined) body.windowHours = args.windowHours;
       if (args.projectId !== undefined) body.projectId = args.projectId;
       return request('POST', '/v1/dashboard/alerts', { body });
     }
@@ -1111,6 +1121,7 @@ export const tools: Tool[] = [
     }
   },
   ...incidentTools,
+  ...securityTools,
   ...productTools,
   ...dataTools,
   ...accountTools

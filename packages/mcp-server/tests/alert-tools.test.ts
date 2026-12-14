@@ -88,6 +88,35 @@ describe('create_alert', () => {
     expect(confirmationMessage('create_alert', base)).toBeNull(); // the tool refuses it, so there is nothing to confirm
   });
 
+  it('needs an event and a threshold for a metric alert', async () => {
+    const calls = stubApi();
+    const destination = { emailRecipients: ['ops@example.com'] };
+    await expect(call({ name: 'x', threshold: 1, ...destination })).rejects.toThrow('"eventName"');
+    await expect(call({ name: 'x', eventName: 'signup', ...destination })).rejects.toThrow('"threshold"');
+    expect(confirmationMessage('create_alert', { name: 'x', ...destination })).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('creates a security alert without event fields, at high severity by default', async () => {
+    const calls = stubApi();
+    const security = { kind: 'security', name: 'Findings', emailRecipients: ['ops@example.com'] };
+    await call(security);
+    await call({ ...security, minSeverity: 'low' });
+    expect(calls.map((entry) => entry.body)).toEqual([
+      { ...security, minSeverity: 'high' },
+      { ...security, minSeverity: 'low' }
+    ]);
+    await expect(call({ ...security, minSeverity: 'urgent' })).rejects.toThrow('"minSeverity" must be one of');
+    await expect(call({ kind: 'security', name: 'Findings' })).rejects.toThrow('at least one destination');
+  });
+
+  it('says a security alert sends findings, and from which severity', () => {
+    const message = confirmationMessage('create_alert', { kind: 'security', name: 'Findings', webhookUrl: 'https://hooks.example.com/x' });
+    expect(message).toContain('high severity or higher');
+    expect(message).toContain('https://hooks.example.com/x');
+    expect(message).toContain('security findings and their endpoints go there');
+  });
+
   it('asks over MCP and creates nothing if the user declines', async () => {
     const calls = stubApi();
     const { client, messages } = await connect(false);

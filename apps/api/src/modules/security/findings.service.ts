@@ -4,7 +4,7 @@ import { DashboardUser } from '../auth/auth.service';
 import { ProjectsService } from '../projects/projects.service';
 import { RequestsService } from '../requests/requests.service';
 import { isDetectionEnabled } from './detection.service';
-import { FindingSeverity, RULES, RuleDefinition, RuleId, RuleRequirement, SEVERITY_RANK } from './detection-rules';
+import { FindingSeverity, RULES, RuleDefinition, RuleId, RuleRequirement, SEVERITY_RANK, severityRankSql } from './detection-rules';
 
 type StoredFindingStatus = 'open' | 'resolved' | 'ignored';
 /** A resolved finding that was seen again is reported as `regressed`. */
@@ -49,7 +49,7 @@ interface FindingRow {
 }
 
 const STATUS_SQL = `CASE WHEN status = 'resolved' AND last_seen_at > resolved_at THEN 'regressed' ELSE status END`;
-const SEVERITY_SQL = `CASE severity ${Object.entries(SEVERITY_RANK).map(([name, rank]) => `WHEN '${name}' THEN ${rank}`).join(' ')} END`;
+const SEVERITY_SQL = severityRankSql('severity');
 const COLUMNS = `
   id, source, rule_id AS "ruleId", severity, ${STATUS_SQL} AS status,
   service, method, route, evidence, sample_request_id AS "sampleRequestId",

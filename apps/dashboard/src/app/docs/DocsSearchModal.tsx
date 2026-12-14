@@ -48,6 +48,7 @@ const SECTION_DESCRIPTIONS: Record<string, string> = {
   dashboards: 'Saved side-by-side insight views with custom date filters.',
   'public-sharing': 'Permission-scoped public dashboard links and revocation guidance.',
   'api-performance': 'Endpoint latency (p95), error rates, and traffic metrics.',
+  'api-security': 'Security problems seen in your API requests, and alerts about new ones.',
   logs: 'Send structured logs from your app with traceiq.log().',
   revenue: 'Opt-in revenue tracking: choose successful and failed payment events, with an AI setup prompt.',
   links: 'Branded /l/<slug> redirects that record each click as a $link_click event.',
