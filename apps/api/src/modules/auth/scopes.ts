@@ -53,6 +53,7 @@ export const MCP_READ_SCOPES = [
   'funnels:read',
   'users:read',
   'errors:read',
+  'security:read',
   'flags:read',
   'alerts:read',
   'links:read',
@@ -70,6 +71,7 @@ export const MCP_READ_SCOPES = [
 export const MCP_WRITE_SCOPES = [
   'funnels:write',
   'errors:write',
+  'security:write',
   'flags:write',
   'alerts:write',
   'links:write',

@@ -143,6 +143,7 @@ Examples:
 | `flags:read` | View feature flags |
 | `flags:write` | Toggle feature flags |
 | `errors:write` | Resolve, ignore or reopen error issues |
+| `security:read` / `security:write` | API security findings / resolve, ignore or reopen them |
 | `replays:read` | List session replays |
 | `dashboards:read` / `dashboards:write` | View dashboards / create dashboards and widgets |
 | `experiments:read` / `experiments:write` | Experiment results / create, start, pause or finish experiments |
@@ -232,6 +233,13 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
 - `list_error_issues`
 - `get_error_issue`
 - `update_error_issue` (resolve, ignore or reopen; needs `errors:write`)
+
+---
+
+## API security
+
+- `list_security_findings`: possible problems seen in recorded requests, how to fix them, and which checks are running (needs `security:read`)
+- `update_security_finding` (resolve, ignore or reopen; needs `security:write`)
 
 ---
 

@@ -31,6 +31,7 @@ export const docsSections = [
   { id: 'dashboards', label: 'Dashboards', category: 'Features' },
   { id: 'public-sharing', label: 'Public sharing', category: 'Features' },
   { id: 'api-performance', label: 'API performance', category: 'Features' },
+  { id: 'api-security', label: 'API security', category: 'Features' },
   { id: 'source-maps', label: 'Source maps', category: 'Features' },
   { id: 'logs', label: 'Logs', category: 'Features' },
   { id: 'revenue', label: 'Revenue', category: 'Features' },
@@ -1887,6 +1888,14 @@ await traceiq.surveys.submitResponse(survey.id, [
             ['Edge-triggered', 'A firing is recorded once when the alert transitions into the triggered state, so you are not paged every check while it stays fired.']
           ]}
         />
+        <P>
+          An alert can also report new{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/docs?page=api-security">
+            API security findings
+          </a>{' '}
+          instead of watching an event: choose <strong>New API security findings</strong> in the form and the lowest
+          severity you want to hear about.
+        </P>
         <P>When an alert fires you can be reached through any of these channels:</P>
         <Bullets
           items={[
@@ -2150,7 +2159,7 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
 
         <h3 className={h3}>What the assistant can do</h3>
         <P>
-          The server has 74 tools. Each one needs the matching scope (for example <Mono>funnels:read</Mono> or{' '}
+          The server has 76 tools. Each one needs the matching scope (for example <Mono>funnels:read</Mono> or{' '}
           <Mono>flags:write</Mono>); ask the assistant to run <Mono>whoami</Mono> to see which tools your connection can
           use.
         </P>
@@ -2160,6 +2169,7 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
             ['Analytics', 'get_analytics_overview, get_web_analytics, get_api_performance, summarize_api_health, get_trends, get_retention, show_retention_changes, list_event_names, run_insight_query'],
             ['Funnels', 'list_funnels, get_funnel, get_funnel_results, get_funnel_step_users, summarize_funnel_dropoff, explain_conversion_drop, find_users_who_failed_checkout, create_funnel, update_funnel, delete_funnel'],
             ['Users and errors', 'list_users, get_user, get_user_timeline, list_error_issues, get_error_issue'],
+            ['API security', 'list_security_findings, update_security_finding'],
             ['Experiments and surveys', 'list_experiments, get_experiment_results, create_experiment, set_experiment_status, list_surveys, get_survey_results, set_survey_status'],
             ['Dashboards and cohorts', 'list_dashboards, get_dashboard, create_dashboard, add_dashboard_widget, list_cohorts, create_cohort, delete_cohort'],
             ['Flags, alerts and links', 'list_feature_flags, create_feature_flag, update_feature_flag, toggle_feature_flag, list_alerts, create_alert, set_alert_enabled, delete_alert, list_links, get_link_stats, create_link'],
@@ -2212,6 +2222,100 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
     );
   }
 
+  if (id === 'api-security') {
+    const h3 = 'pt-2 text-base font-semibold text-neutral-900 dark:text-white';
+    return (
+      <Section id="api-security" title="API security">
+        <P>
+          TraceIQ looks through the API requests it already records for signs of security problems, and lists them under{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/api-performance#security">
+            API performance &amp; security
+          </a>
+          . It sends nothing to your API. Each finding names the endpoint, what was seen and how to fix it, and most link
+          to a sample request.
+        </P>
+        <P>
+          A finding is a sign worth checking, not proof of a vulnerability. An empty list is not proof that an API is
+          secure either: only the problems below are looked for, and only in traffic TraceIQ has recorded.
+        </P>
+
+        <h3 className={h3}>What is checked</h3>
+        <OptionsTable
+          headers={['Check', 'Needs', 'What it means']}
+          rows={[
+            ['Burst of rejected requests', 'Server or browser SDK', 'At least 30 requests to one endpoint, and half or more of its traffic, rejected within 5 minutes. Password or token guessing, or an app retrying an expired sign-in.'],
+            ['Burst of server errors', 'Server or browser SDK', 'At least 20 requests to one endpoint, and a quarter or more of its traffic, failed with a 5xx within 5 minutes.'],
+            ['Possible probing', 'Server SDK', 'Many different paths returned 404 in 5 minutes, or someone asked for paths that scanners commonly try.'],
+            ['Sensitive path exposed', 'Server SDK', 'A path such as /.env or /.git/config answered with a success status.'],
+            ['Security headers missing', 'Header capture', 'No sampled response from a service carried the listed headers. A proxy may still add them later.'],
+            ['Risky CORS', 'Header capture', 'Responses allow credentials together with a wildcard or "null" origin.'],
+            ['Secret in the query string', 'Header capture', 'A URL parameter is named like a password, key or token. Only the name is kept, never the value.'],
+            ['Succeeded without credentials', 'Header capture', 'Most requests to an endpoint carry credentials, but some without any also succeeded.'],
+            ['Open admin endpoint', 'Header capture', 'An admin or internal path returned JSON to a request with no credentials or cookies.'],
+            ['Internal error details', 'Body capture', 'An error response contained what looks like a stack trace or database error.']
+          ]}
+        />
+        <P>
+          Recorded requests are checked every 5 minutes, and the first check looks back 24 hours. Requests marked with a
+          development or test environment are skipped. Header and body capture need a server SDK with{' '}
+          <Mono>capturePayloads</Mono>, and Capture settings turned on from the{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/requests">
+            Requests
+          </a>{' '}
+          page. Open <strong>What gets checked</strong> below the findings to see what is running for your project.
+        </P>
+
+        <h3 className={h3}>Findings from the browser</h3>
+        <P>
+          The browser SDK records the method, path, status and timing of a call, but no headers, URL parameters or
+          bodies, so only the two burst checks can use it. A password refused by Supabase counts as a rejected request.
+          These findings are marked <strong>Seen in browser</strong> and are never rated above medium. Add a{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/docs?page=api-performance">
+            server SDK
+          </a>{' '}
+          to your backend to run the rest.
+        </P>
+
+        <h3 className={h3}>Working through findings</h3>
+        <Bullets
+          items={[
+            ['Resolve', 'Use this once it is fixed. If it is seen again, the finding comes back as regressed.'],
+            ['Ignore', 'Use this when it is expected. It stays out of the open list and no alert is sent about it.'],
+            ['Reopen', 'Puts a resolved or ignored finding back in the open list.']
+          ]}
+        />
+
+        <h3 className={h3}>Getting told</h3>
+        <P>
+          Choose <strong>Get alerts</strong> in the Security section, or{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/docs?page=alerts">
+            create an alert
+          </a>{' '}
+          on new API security findings. Pick the lowest severity to report and where to send it. You get one message when
+          a finding is new, comes back after being resolved, or becomes more severe, not one for every request. Findings
+          that already existed when you create the alert are not sent. Expect a message within about 15 minutes.
+        </P>
+
+        <h3 className={h3}>API and assistants</h3>
+        <P>
+          Read findings with <Mono>GET /v1/dashboard/security/findings</Mono> (scope <Mono>security:read</Mono>) and
+          change one with <Mono>{'PATCH /v1/dashboard/security/findings/:id'}</Mono> and a <Mono>status</Mono> of{' '}
+          <Mono>open</Mono>, <Mono>resolved</Mono> or <Mono>ignored</Mono> (scope <Mono>security:write</Mono>). In the{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/docs?page=mcp">
+            MCP server
+          </a>
+          , use <Mono>list_security_findings</Mono> and <Mono>update_security_finding</Mono>.
+        </P>
+
+        <h3 className={h3}>Self-hosting</h3>
+        <P>
+          The checks are off until you set <Mono>SECURITY_DETECTION_PROJECTS</Mono> on the API to <Mono>all</Mono>, or to
+          a comma-separated list of project ids.
+        </P>
+      </Section>
+    );
+  }
+
   if (id === 'api-performance') {
     return (
       <Section id="api-performance" title="API performance">
@@ -2221,8 +2325,11 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
           <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/api-performance">
             API performance &amp; security
           </a>{' '}
-          page ranks your slowest (by p95) and most error-prone endpoints, and lists possible security problems seen in
-          the same requests.
+          page ranks your slowest (by p95) and most error-prone endpoints, and lists possible{' '}
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/docs?page=api-security">
+            security problems
+          </a>{' '}
+          seen in the same requests.
         </P>
         <P>
           <strong>Backend (Node/Express)</strong> — one line of middleware times every request:

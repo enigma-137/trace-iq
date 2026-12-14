@@ -50,6 +50,9 @@ const LINKS: Record<string, LinkBuilder> = {
   get_error_issue: (args) =>
     str(args.type) && str(args.message) ? `/dashboard/errors?type=${enc(str(args.type)!)}&message=${enc(str(args.message)!)}` : '/dashboard/errors',
   update_error_issue: (args) => (str(args.issueId) ? `/dashboard/errors?issue=${enc(str(args.issueId)!)}` : '/dashboard/errors'),
+  list_security_findings: section('/dashboard/api-performance#security'),
+  update_security_finding: (args) =>
+    str(args.findingId) ? `/dashboard/api-performance?finding=${enc(str(args.findingId)!)}#security` : '/dashboard/api-performance#security',
   list_users: section('/dashboard/users'),
   get_user: detail('/dashboard/users', 'userId'),
   get_user_timeline: detail('/dashboard/users', 'userId'),

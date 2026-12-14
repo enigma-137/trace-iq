@@ -10,6 +10,16 @@ import { NotificationGroupsService } from './notification-groups.service';
 import { assertSafeFetchUrl, fetchWithSafeRedirects } from '../../common/url';
 import { EntitlementService } from '../billing/entitlement.service';
 import { ChatNotifier } from '../briefs/chat-notifier';
+import { FindingSeverity } from '../security/detection-rules';
+import {
+  NewFinding,
+  capitalize,
+  isFindingSeverity,
+  newFindings,
+  securityAlertMessage,
+  webhookFindings,
+  withoutMentions
+} from './security-alerts';
 
 type AlertCondition = 'above' | 'below' | 'drops_by' | 'spikes_by';
 const ALLOWED_CONDITIONS: AlertCondition[] = ['above', 'below', 'drops_by', 'spikes_by'];
@@ -19,10 +29,20 @@ const ALLOWED_CONDITIONS: AlertCondition[] = ['above', 'below', 'drops_by', 'spi
 const EVAL_TICK_MS = 5 * 60 * 1000;
 const RE_EVAL_MINUTES = 10;
 
+/**
+ * `metric` watches an event over a window. `security` reports new API security findings;
+ * it has no event or threshold, so those columns hold these fixed values.
+ */
+type AlertKind = 'metric' | 'security';
+const SECURITY_EVENT_NAME = 'API security findings';
+const SECURITY_CONDITION = 'new_finding';
+
 type AlertRow = {
   [column: string]: unknown;
   id: string;
   project_id: string;
+  kind?: AlertKind;
+  min_severity?: string | null;
   name: string;
   event_name: string;
   measure: string;
@@ -44,6 +64,10 @@ type AlertRow = {
 };
 
 export interface CreateAlertRequest {
+  /** Defaults to `metric`. */
+  kind?: string;
+  /** For `security` alerts: report findings at this severity or higher. Defaults to `high`. */
+  minSeverity?: string;
   name?: string;
   eventName?: string;
   measure?: string;
@@ -164,6 +188,8 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
       project,
       alerts: alerts.rows.map((row) => ({
         id: row.id,
+        kind: row.kind ?? 'metric',
+        minSeverity: row.min_severity ?? null,
         name: row.name,
         eventName: row.event_name,
         measure: row.measure,
@@ -201,27 +227,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) throw new BadRequestException('Alert name is required.');
 
-    const eventName = typeof body.eventName === 'string' ? body.eventName.trim() : '';
-    if (!eventName) throw new BadRequestException('Pick an event to watch.');
-
-    const measure = (typeof body.measure === 'string' ? body.measure.toLowerCase() : 'count') as TrendMeasure;
-    if (!ALLOWED_MEASURES.includes(measure)) {
-      throw new BadRequestException(`measure must be one of: ${ALLOWED_MEASURES.join(', ')}.`);
-    }
-
-    const condition = (typeof body.condition === 'string' ? body.condition : '') as AlertCondition;
-    if (!ALLOWED_CONDITIONS.includes(condition)) {
-      throw new BadRequestException(`condition must be one of: ${ALLOWED_CONDITIONS.join(', ')}.`);
-    }
-
-    const property = measure === 'sum' || measure === 'avg' ? (body.property ?? '').trim() : null;
-    if ((measure === 'sum' || measure === 'avg') && !property) {
-      throw new BadRequestException('A numeric property is required for sum/avg alerts.');
-    }
-
-    const windowHours = clampInt(body.windowHours, 1, 720, 24);
-    const threshold = Number.isFinite(body.threshold) ? Number(body.threshold) : 0;
-    const filters = sanitizeFilters(body.filters);
+    const rule = this.parseRule(body);
 
     const webhookUrl = typeof body.webhookUrl === 'string' ? body.webhookUrl.trim() : '';
     if (webhookUrl) {
@@ -256,36 +262,91 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
       `
         INSERT INTO alerts
           (id, project_id, name, event_name, measure, property, filters, window_hours, condition, threshold,
-           webhook_url, email_recipients, notification_group_ids, created_by_user_id, chat_channel_ids)
-        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15)
+           webhook_url, email_recipients, notification_group_ids, created_by_user_id, chat_channel_ids, kind, min_severity)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
       `,
       [
         id,
         project.id,
         name,
-        eventName,
-        measure,
-        property,
-        JSON.stringify(filters),
-        windowHours,
-        condition,
-        threshold,
+        rule.eventName,
+        rule.measure,
+        rule.property,
+        JSON.stringify(rule.filters),
+        rule.windowHours,
+        rule.condition,
+        rule.threshold,
         webhookUrl || null,
         resolvedRecipients,
         notificationGroupIds,
         user.id,
-        chatChannelIds
+        chatChannelIds,
+        rule.kind,
+        rule.minSeverity
       ]
     );
 
     return { id, name };
   }
 
+  /** What the alert watches, checked and with the columns its kind does not use filled in. */
+  private parseRule(body: CreateAlertRequest) {
+    const kind = body.kind ?? 'metric';
+    if (kind === 'security') {
+      const minSeverity = body.minSeverity ?? 'high';
+      if (!isFindingSeverity(minSeverity)) throw new BadRequestException('minSeverity must be one of: low, medium, high, critical.');
+      return {
+        kind: 'security' as AlertKind,
+        minSeverity: minSeverity as FindingSeverity | null,
+        eventName: SECURITY_EVENT_NAME,
+        measure: 'count' as TrendMeasure,
+        property: null,
+        windowHours: 24,
+        condition: SECURITY_CONDITION,
+        threshold: 0,
+        filters: [] as FilterCondition[]
+      };
+    }
+    if (kind !== 'metric') throw new BadRequestException('kind must be one of: metric, security.');
+
+    const eventName = typeof body.eventName === 'string' ? body.eventName.trim() : '';
+    if (!eventName) throw new BadRequestException('Pick an event to watch.');
+
+    const measure = (typeof body.measure === 'string' ? body.measure.toLowerCase() : 'count') as TrendMeasure;
+    if (!ALLOWED_MEASURES.includes(measure)) {
+      throw new BadRequestException(`measure must be one of: ${ALLOWED_MEASURES.join(', ')}.`);
+    }
+
+    const condition = (typeof body.condition === 'string' ? body.condition : '') as AlertCondition;
+    if (!ALLOWED_CONDITIONS.includes(condition)) {
+      throw new BadRequestException(`condition must be one of: ${ALLOWED_CONDITIONS.join(', ')}.`);
+    }
+
+    const property = measure === 'sum' || measure === 'avg' ? (body.property ?? '').trim() : null;
+    if ((measure === 'sum' || measure === 'avg') && !property) {
+      throw new BadRequestException('A numeric property is required for sum/avg alerts.');
+    }
+    return {
+      kind: 'metric' as AlertKind,
+      minSeverity: null as FindingSeverity | null,
+      eventName,
+      measure,
+      property,
+      windowHours: clampInt(body.windowHours, 1, 720, 24),
+      condition: condition as string,
+      threshold: Number.isFinite(body.threshold) ? Number(body.threshold) : 0,
+      filters: sanitizeFilters(body.filters)
+    };
+  }
+
   async setEnabled(user: DashboardUser, id: string, enabled: boolean, projectId?: string) {
     const project = await this.projects.requireWritableProject(user, projectId);
     if (enabled) await this.entitlements.assertAlertsAvailable(project.organizationId);
     const result = await this.database.query(
-      `UPDATE alerts SET enabled = $3, last_status = 'pending', updated_at = now() WHERE id = $1 AND project_id = $2`,
+      // A security alert that was paused starts from now, rather than reporting what it slept through.
+      `UPDATE alerts SET enabled = $3, last_status = 'pending', updated_at = now(),
+         last_evaluated_at = CASE WHEN kind = 'security' AND $3 AND NOT enabled THEN now() ELSE last_evaluated_at END
+       WHERE id = $1 AND project_id = $2`,
       [id, project.id, enabled]
     );
     if (result.rowCount === 0) throw new NotFoundException('Alert not found.');
@@ -318,6 +379,8 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     if (opts.persist || opts.notify) {
       await this.entitlements.assertAlertsAvailable(await this.alertOrganizationId(alert));
     }
+    if (alert.kind === 'security') return this.evaluateSecurityAlert(alert, opts);
+
     const now = new Date();
     const windowMs = alert.window_hours * 60 * 60 * 1000;
     const currentFrom = new Date(now.getTime() - windowMs);
@@ -353,6 +416,39 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     return { value: current, previous: needsPrevious ? previous : null, triggered, status, message };
   }
 
+  /**
+   * Fires for every batch of new findings, unlike a metric alert, which fires on the change
+   * into "triggered". So it is never left "triggered": there is nothing to recover from.
+   */
+  private async evaluateSecurityAlert(alert: AlertRow, opts: { persist: boolean; notify: boolean }): Promise<EvaluationResult> {
+    const minSeverity = isFindingSeverity(alert.min_severity) ? alert.min_severity : 'high';
+    const { until, findings } = await newFindings(this.database, alert, minSeverity);
+    const value = findings.length;
+    const triggered = value > 0;
+    const message = securityAlertMessage(findings, minSeverity);
+
+    if (opts.persist) {
+      const eventId = `ale_${randomUUID()}`;
+      // Together, so findings are never marked as read without a record that they fired.
+      await this.database.transaction(async (db) => {
+        await db.query(
+          `UPDATE alerts SET last_evaluated_at = GREATEST(COALESCE(last_evaluated_at, created_at), $3::timestamptz),
+             last_value = $2, last_status = 'ok', updated_at = now()
+           WHERE id = $1`,
+          [alert.id, value, until]
+        );
+        if (triggered) {
+          await db.query(
+            `INSERT INTO alert_events (id, alert_id, project_id, value, previous_value, message) VALUES ($1, $2, $3, $4, $5, $6)`,
+            [eventId, alert.id, alert.project_id, value, null, message]
+          );
+        }
+      });
+      if (triggered && opts.notify) await this.deliver(alert, eventId, value, null, message, findings);
+    }
+    return { value, previous: null, triggered, status: triggered ? 'triggered' : 'ok', message };
+  }
+
   private async evaluateDueAlerts(): Promise<void> {
     if (this.isEvaluating) return;
     this.isEvaluating = true;
@@ -362,7 +458,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
           SELECT a.*,p.organization_id FROM alerts a
           JOIN projects p ON p.id=a.project_id
           WHERE a.enabled = true
-            AND (a.last_evaluated_at IS NULL OR a.last_evaluated_at < now() - ($1 || ' minutes')::interval)
+            AND (a.kind = 'security' OR a.last_evaluated_at IS NULL OR a.last_evaluated_at < now() - ($1 || ' minutes')::interval)
           ORDER BY a.last_evaluated_at ASC NULLS FIRST
           LIMIT 100
         `,
@@ -428,7 +524,8 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     eventId: string,
     value: number,
     previous: number | null,
-    message: string
+    message: string,
+    findings?: NewFinding[]
   ): Promise<void> {
     // Recheck immediately before outbound delivery so a downgrade racing an
     // evaluation cannot consume TraceIQ-managed email or webhook capacity.
@@ -453,16 +550,15 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
 
     if (alert.webhook_url) {
       await this.entitlements.assertAlertsAvailable(await this.alertOrganizationId(alert));
-      await this.notifyWebhook(alert, eventId, value, previous, message);
+      await this.notifyWebhook(alert, eventId, value, previous, message, findings);
     }
 
     if (alert.chat_channel_ids && alert.chat_channel_ids.length > 0) {
       await this.entitlements.assertAlertsAvailable(await this.alertOrganizationId(alert));
-      const dashboardUrl = (process.env.DASHBOARD_URL ?? 'https://traceiq.run').replace(/\/+$/, '');
       const results = await this.chat.send(alert.project_id, alert.chat_channel_ids, {
         name: alert.name,
         message,
-        alertUrl: `${dashboardUrl}/dashboard/alerts`
+        alertUrl: alertPageUrl(alert)
       });
       // One delivery row per chat, labelled by service, so the alert shows what reached whom.
       for (const result of results) {
@@ -509,13 +605,15 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     eventId: string,
     value: number,
     previous: number | null,
-    message: string
+    message: string,
+    findings?: NewFinding[]
   ): Promise<void> {
     if (typeof fetch !== 'function' || !alert.webhook_url) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     let status = 'sent';
     let error: string | null = null;
+    const text = `TraceIQ alert: ${findings ? withoutMentions(message) : message}`;
     try {
       // The URL was only checked as text when saved; resolve it now and check every
       // redirect hop too, so a hostname that points at an internal address is refused.
@@ -524,8 +622,8 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           // Chat apps read a single text field: Slack uses `text`, Discord `content`.
-          text: `TraceIQ alert: ${message}`,
-          content: `TraceIQ alert: ${message}`,
+          text,
+          content: text,
           alertId: alert.id,
           name: alert.name,
           event: alert.event_name,
@@ -535,6 +633,7 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
           value,
           previous,
           message,
+          ...(findings ? { kind: 'security', minSeverity: alert.min_severity, findings: webhookFindings(findings), url: alertPageUrl(alert) } : {}),
           triggeredAt: new Date().toISOString()
         }),
         signal: controller.signal
@@ -551,6 +650,13 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
     }
     await this.recordDelivery(eventId, alert, 'webhook', alert.webhook_url, status, error);
   }
+}
+
+/** Where a notification links to: the findings for a security alert, otherwise the alerts page. */
+function alertPageUrl(alert: AlertRow): string {
+  const dashboardUrl = (process.env.DASHBOARD_URL ?? 'https://traceiq.run').replace(/\/+$/, '');
+  if (alert.kind !== 'security') return `${dashboardUrl}/dashboard/alerts`;
+  return `${dashboardUrl}/dashboard/api-performance?projectId=${encodeURIComponent(alert.project_id)}#security`;
 }
 
 function measureLabel(measure: string, property: string | null, event: string): string {
@@ -575,13 +681,20 @@ function toUniqueGroupIds(list: string[]): string[] {
 }
 
 function buildAlertEmail(alert: AlertRow, value: number, previous: number | null, message: string): string {
-  const rows = [
-    ['Event', alert.event_name],
-    ['Condition', conditionLabel(alert.condition)],
-    ['Threshold', alert.condition === 'above' || alert.condition === 'below' ? fmt(alert.threshold) : `${fmt(alert.threshold)}%`],
-    ['Current value', fmt(value)],
-    ...(previous != null ? [['Previous period', fmt(previous)]] : [])
-  ]
+  const isSecurity = alert.kind === 'security';
+  const details = isSecurity
+    ? [
+        ['New findings', fmt(value)],
+        ['Reports', `${capitalize(alert.min_severity ?? 'high')} severity and above`]
+      ]
+    : [
+        ['Event', alert.event_name],
+        ['Condition', conditionLabel(alert.condition)],
+        ['Threshold', alert.condition === 'above' || alert.condition === 'below' ? fmt(alert.threshold) : `${fmt(alert.threshold)}%`],
+        ['Current value', fmt(value)],
+        ...(previous != null ? [['Previous period', fmt(previous)]] : [])
+      ];
+  const rows = details
     .map(([label, val]) => `<tr><td style="padding:6px 0;width:160px;color:#64748b;">${label}</td><td style="padding:6px 0;font-weight:600;">${val}</td></tr>`)
     .join('');
 
@@ -591,8 +704,9 @@ function buildAlertEmail(alert: AlertRow, value: number, previous: number | null
         <div style="font-size:13px;color:#94a3b8;">TraceIQ alert</div>
         <div style="font-size:20px;font-weight:700;margin-top:4px;">${escapeHtml(alert.name)}</div>
       </div>
-      <p style="font-size:15px;line-height:1.5;color:#334155;">${escapeHtml(message)}</p>
+      <p style="font-size:15px;line-height:1.5;color:#334155;">${escapeHtml(message).replace(/\n/g, '<br>')}</p>
       <table style="font-size:14px;border-collapse:collapse;">${rows}</table>
+      ${isSecurity ? `<p style="font-size:14px;"><a href="${escapeHtml(alertPageUrl(alert))}" style="color:#2563eb;">Review in TraceIQ</a></p>` : ''}
       <p style="font-size:13px;color:#94a3b8;margin-top:20px;">
         Fired at ${new Date().toLocaleString('en-US')}. Disable this alert from the TraceIQ dashboard.
       </p>

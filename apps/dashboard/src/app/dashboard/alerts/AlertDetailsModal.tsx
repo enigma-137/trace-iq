@@ -20,6 +20,7 @@ import {
   formatNumber,
   formatRelative,
   humanReadableCondition,
+  isSecurityAlert,
   latestDeliveries,
   thresholdLabel,
   truncate,
@@ -132,7 +133,9 @@ export function AlertDetailsModal({
             ) : alert.lastValue !== null ? (
               <span>
                 <strong className="font-semibold tabular-nums">{formatNumber(alert.lastValue)}</strong>
-                <span className="text-neutral-500 dark:text-slate-400"> · threshold {thresholdLabel(alert)}</span>
+                <span className="text-neutral-500 dark:text-slate-400">
+                  {isSecurityAlert(alert) ? ` new ${alert.lastValue === 1 ? 'finding' : 'findings'}` : ` · threshold ${thresholdLabel(alert)}`}
+                </span>
                 <span className="block text-xs text-neutral-500 dark:text-slate-400" title={formatDate(alert.lastEvaluatedAt)}>
                   Checked {formatRelative(alert.lastEvaluatedAt)}
                 </span>
@@ -198,8 +201,8 @@ export function AlertDetailsModal({
             >
               <HugeiconsIcon icon={testResult.triggered ? Alert02Icon : CheckmarkCircle02Icon} size={14} strokeWidth={2} className="mt-0.5 shrink-0" />
               <span>
-                <strong className="font-semibold">{testResult.triggered ? 'Would fire now. ' : 'Within limits. '}</strong>
-                {testResult.message} No notification was sent.
+                <strong className="font-semibold">{testResult.triggered ? 'Would fire now. ' : isSecurityAlert(alert) ? 'Nothing to send. ' : 'Within limits. '}</strong>
+                <span className="whitespace-pre-line">{testResult.message}</span> No notification was sent.
               </span>
             </div>
           ) : null}

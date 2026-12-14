@@ -101,7 +101,8 @@ run looks back 24 hours. Checks that read headers or bodies only work where the
 project's payload capture is on. Requests from the browser SDK are checked only for
 bursts of rejected requests and server errors, because it records no headers, URL
 parameters or bodies; the other checks need a server SDK. Findings are available from
-`GET /v1/dashboard/security/findings` (tokens need `security:read`).
+`GET /v1/dashboard/security/findings` (tokens need `security:read`), and an alert can report new
+ones by email, chat or webhook.
 
 In Cloud mode, active Bachs subscriptions are reconciled every six hours to
 repair missed webhook deliveries. `BILLING_RECONCILIATION_INTERVAL_MS` changes

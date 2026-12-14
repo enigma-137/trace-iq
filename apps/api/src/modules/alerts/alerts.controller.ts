@@ -20,6 +20,8 @@ export class AlertsController {
   async create(@Body() body: CreateAlertRequest, @Headers('authorization') authorization?: string) {
     const user = await this.authService.getDashboardUser(authorization);
     this.authService.requireScope(user, 'alerts:write');
+    // A security alert sends findings out, so a token must be allowed to read them.
+    if (body?.kind === 'security') this.authService.requireScope(user, 'security:read');
     this.authService.requireStepUpIfEnrolled(user);
     return this.alertsService.create(user, body);
   }

@@ -5,16 +5,20 @@ import { Select, Combobox, Checkbox } from '@traceiq/ui';
 import { SegmentFilters, FilterCondition, cleanFilters } from '@/components/SegmentFilters';
 import { DashboardDialog } from '../DashboardDialog';
 import { SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { ALERT_SEVERITIES, securityAlertSentence, type AlertKind } from '@/lib/alert-helpers';
 
 export interface AlertFormData {
   name: string;
-  eventName: string;
-  measure: string;
+  kind?: AlertKind;
+  /** Security alerts only. */
+  minSeverity?: string;
+  eventName?: string;
+  measure?: string;
   property?: string;
-  windowHours: number;
-  condition: string;
-  threshold: number;
-  filters: FilterCondition[];
+  windowHours?: number;
+  condition?: string;
+  threshold?: number;
+  filters?: FilterCondition[];
   webhookUrl?: string;
   emailRecipients: string[];
   notificationGroupIds: string[];
@@ -47,6 +51,11 @@ interface CreateAlertModalProps {
   isSubmitting: boolean;
   error?: string | null;
 }
+
+const KINDS = [
+  { value: 'metric', label: 'An event in your data' },
+  { value: 'security', label: 'New API security findings' }
+];
 
 const MEASURES = [
   { value: 'count', label: 'Event count' },
@@ -81,6 +90,8 @@ export function CreateAlertModal({
   error
 }: CreateAlertModalProps) {
   const [name, setName] = useState('');
+  const [kind, setKind] = useState<AlertKind>('metric');
+  const [minSeverity, setMinSeverity] = useState('high');
   const [eventName, setEventName] = useState(eventNames[0] ?? '');
   const [measure, setMeasure] = useState('count');
   const [property, setProperty] = useState('');
@@ -98,6 +109,8 @@ export function CreateAlertModal({
   useEffect(() => {
     if (open) {
       setName(initialData?.name ?? '');
+      setKind(initialData?.kind ?? 'metric');
+      setMinSeverity(initialData?.minSeverity ?? 'high');
       setEventName(initialData?.eventName ?? eventNames[0] ?? '');
       setMeasure(initialData?.measure ?? 'count');
       setProperty(initialData?.property ?? '');
@@ -116,6 +129,7 @@ export function CreateAlertModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialData, eventNames]);
 
+  const isSecurity = kind === 'security';
   const needsProperty = measure === 'sum' || measure === 'avg';
   const isPercent = CONDITIONS.find((c) => c.value === condition)?.percent ?? false;
 
@@ -132,9 +146,11 @@ export function CreateAlertModal({
     setValidationError(null);
 
     if (!name.trim()) return setValidationError('Please give the alert a descriptive name.');
-    if (!eventName.trim()) return setValidationError('Please select an event to monitor.');
-    if (needsProperty && !property.trim()) return setValidationError('Please specify a numeric property name to calculate.');
-    if (!Number.isFinite(Number(threshold))) return setValidationError('Threshold must be a valid number.');
+    if (!isSecurity) {
+      if (!eventName.trim()) return setValidationError('Please select an event to monitor.');
+      if (needsProperty && !property.trim()) return setValidationError('Please specify a numeric property name to calculate.');
+      if (!Number.isFinite(Number(threshold))) return setValidationError('Threshold must be a valid number.');
+    }
 
     const emailRecipients = recipientsInput
       .split(/[,\s]+/u)
@@ -146,6 +162,17 @@ export function CreateAlertModal({
       return setValidationError('Please specify at least one notification destination (email, webhook, group, or a connected Telegram or Slack channel).');
     }
 
+    const destinations = {
+      webhookUrl: webhook || undefined,
+      emailRecipients,
+      notificationGroupIds: selectedGroupIds,
+      chatChannelIds: selectedChatIds
+    };
+    if (isSecurity) {
+      await onSave({ name: name.trim(), kind, minSeverity, ...destinations });
+      return;
+    }
+
     await onSave({
       name: name.trim(),
       eventName: eventName.trim(),
@@ -155,10 +182,7 @@ export function CreateAlertModal({
       condition,
       threshold: Number(threshold),
       filters: cleanFilters(filters),
-      webhookUrl: webhook || undefined,
-      emailRecipients,
-      notificationGroupIds: selectedGroupIds,
-      chatChannelIds: selectedChatIds
+      ...destinations
     });
   }
 
@@ -171,14 +195,16 @@ export function CreateAlertModal({
         ? `unique users triggering "${eventName || 'event'}"`
         : `${measure} of "${property || 'property'}" for "${eventName || 'event'}"`;
   const windowLabelText = WINDOWS.find((w) => w.value === windowHours)?.label ?? `${windowHours}h`;
-  const ruleSummaryText = `Triggers when ${measureLabel} ${selectedCondObj?.label ?? condition} ${threshold || '0'}${isPercent ? '%' : ''} over a rolling ${windowLabelText} window.`;
+  const ruleSummaryText = isSecurity
+    ? securityAlertSentence(minSeverity)
+    : `Triggers when ${measureLabel} ${selectedCondObj?.label ?? condition} ${threshold || '0'}${isPercent ? '%' : ''} over a rolling ${windowLabelText} window.`;
 
   return (
     <DashboardDialog
       open={open}
       onClose={onClose}
-      title={initialData?.name ? 'Edit Alert' : 'Create Automated Alert'}
-      description="Set up automatic metric tracking on a rolling window with instant notifications on anomalies or threshold breaches."
+      title="New alert"
+      description="Get told when a metric crosses a line, or when a new API security finding appears."
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           <button
@@ -194,7 +220,7 @@ export function CreateAlertModal({
             disabled={isSubmitting}
             className="h-9 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-500 transition"
           >
-            {isSubmitting ? 'Saving alert…' : initialData?.name ? 'Save Changes' : 'Create Alert'}
+            {isSubmitting ? 'Saving alert…' : 'Create alert'}
           </button>
         </div>
       }
@@ -228,140 +254,166 @@ export function CreateAlertModal({
               />
             </div>
 
-            <div>
+            <div className={isSecurity ? undefined : 'sm:col-span-2'}>
               <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                Event Name <span className="text-blue-600">*</span>
+                Alert me about
               </label>
-              <Combobox
-                items={eventNames.map((n) => ({ value: n, label: n }))}
-                value={eventName}
-                onChange={setEventName}
-                placeholder="Select or type event…"
-                aria-label="Event"
-                className="w-full"
-              />
+              <Select value={kind} onValueChange={(value) => setKind(value as AlertKind)} items={KINDS} className="w-full" aria-label="Alert me about" />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                Calculation Measure
-              </label>
-              <Select
-                value={measure}
-                onValueChange={setMeasure}
-                items={MEASURES.map((m) => ({ value: m.value, label: m.label }))}
-                className="w-full"
-              />
-            </div>
-
-            {needsProperty ? (
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                  Numeric Property Name <span className="text-blue-600">*</span>
-                </label>
-                <input
-                  className="h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-600"
-                  value={property}
-                  onChange={(e) => setProperty(e.target.value)}
-                  placeholder="e.g. amount, duration_ms, items_count"
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        {/* Section 2: When to trigger */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 border-b border-neutral-200/80 pb-2 dark:border-slate-800/80">
-            <span className="flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              2
-            </span>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
-              When to trigger
-            </h4>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                Evaluation Window
-              </label>
-              <Select
-                value={String(windowHours)}
-                onValueChange={(val) => setWindowHours(Number(val))}
-                items={WINDOWS.map((w) => ({ value: String(w.value), label: w.label }))}
-                className="w-full"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                Trigger Condition
-              </label>
-              <Select
-                value={condition}
-                onValueChange={setCondition}
-                items={CONDITIONS.map((c) => ({ value: c.value, label: c.label }))}
-                className="w-full"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
-                {isPercent ? 'Change Percentage (%)' : 'Threshold Value'} <span className="text-blue-600">*</span>
-              </label>
-              <input
-                type="number"
-                className="h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value)}
-                placeholder={isPercent ? '30' : '100'}
-              />
-            </div>
-          </div>
-
-          {/* Optional Segmentation Section */}
-          <div className="pt-1">
-            {!showSegmentFilters ? (
-              <button
-                type="button"
-                onClick={() => setShowSegmentFilters(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-              >
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                <span>Add segment / filter criteria (optional)</span>
-              </button>
-            ) : (
-              <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/30 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400">
-                    Segment Filters
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilters([]);
-                      setShowSegmentFilters(false);
-                    }}
-                    className="text-xs text-neutral-400 hover:text-neutral-700 dark:hover:text-slate-200"
-                  >
-                    Remove filters
-                  </button>
+            {isSecurity ? (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                    Severity
+                  </label>
+                  <Select value={minSeverity} onValueChange={setMinSeverity} items={ALERT_SEVERITIES} className="w-full" aria-label="Severity" />
                 </div>
-                <SegmentFilters value={filters} onChange={setFilters} />
-              </div>
+                <p className="text-xs leading-5 text-neutral-500 dark:text-slate-400 sm:col-span-2">
+                  Findings from browser requests are never rated above medium. If this project has no server SDK, choose medium
+                  or all severities.
+                </p>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                    Event Name <span className="text-blue-600">*</span>
+                  </label>
+                  <Combobox
+                    items={eventNames.map((n) => ({ value: n, label: n }))}
+                    value={eventName}
+                    onChange={setEventName}
+                    placeholder="Select or type event…"
+                    aria-label="Event"
+                    className="w-full"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                    Calculation Measure
+                  </label>
+                  <Select
+                    value={measure}
+                    onValueChange={setMeasure}
+                    items={MEASURES.map((m) => ({ value: m.value, label: m.label }))}
+                    className="w-full"
+                  />
+                </div>
+
+                {needsProperty ? (
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                      Numeric Property Name <span className="text-blue-600">*</span>
+                    </label>
+                    <input
+                      className="h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-600"
+                      value={property}
+                      onChange={(e) => setProperty(e.target.value)}
+                      placeholder="e.g. amount, duration_ms, items_count"
+                    />
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         </div>
+
+        {/* Section 2: When to trigger. A security alert has no metric to compare. */}
+        {isSecurity ? null : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 border-b border-neutral-200/80 pb-2 dark:border-slate-800/80">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                2
+              </span>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
+                When to trigger
+              </h4>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                  Evaluation Window
+                </label>
+                <Select
+                  value={String(windowHours)}
+                  onValueChange={(val) => setWindowHours(Number(val))}
+                  items={WINDOWS.map((w) => ({ value: String(w.value), label: w.label }))}
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                  Trigger Condition
+                </label>
+                <Select
+                  value={condition}
+                  onValueChange={setCondition}
+                  items={CONDITIONS.map((c) => ({ value: c.value, label: c.label }))}
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-1">
+                  {isPercent ? 'Change Percentage (%)' : 'Threshold Value'} <span className="text-blue-600">*</span>
+                </label>
+                <input
+                  type="number"
+                  className="h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  value={threshold}
+                  onChange={(e) => setThreshold(e.target.value)}
+                  placeholder={isPercent ? '30' : '100'}
+                />
+              </div>
+            </div>
+
+            {/* Optional Segmentation Section */}
+            <div className="pt-1">
+              {!showSegmentFilters ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSegmentFilters(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  <span>Add segment / filter criteria (optional)</span>
+                </button>
+              ) : (
+                <div className="rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/30 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400">
+                      Segment Filters
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilters([]);
+                        setShowSegmentFilters(false);
+                      }}
+                      className="text-xs text-neutral-400 hover:text-neutral-700 dark:hover:text-slate-200"
+                    >
+                      Remove filters
+                    </button>
+                  </div>
+                  <SegmentFilters value={filters} onChange={setFilters} />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Section 3: Who should receive it */}
         <div className="space-y-3">
           <div className="flex items-center gap-2 border-b border-neutral-200/80 pb-2 dark:border-slate-800/80">
             <span className="flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-              3
+              {isSecurity ? 2 : 3}
             </span>
             <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-white">
               Who should receive it
