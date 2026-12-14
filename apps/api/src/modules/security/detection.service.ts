@@ -24,7 +24,8 @@ import {
   detectMissingCredentials,
   detectMissingHeaders,
   detectProbing,
-  mergeFindings
+  mergeFindings,
+  withoutServerDuplicates
 } from './detection-rules';
 
 const TICK_MS = BUCKET_MS;
@@ -45,16 +46,29 @@ const HISTORY_REQUESTS = 200;
 // Request paths come from whoever calls the API, so a project's findings are capped.
 export const MAX_FINDINGS_PER_PROJECT = 1_000;
 
-// Requests in the slice ($1 project, $2 from, $3 to), recorded by a server. received_at
+const FROM_BROWSER = `COALESCE(${clientRequestSql('r.instrumentation', 'r.session_id')}, false)`;
+
+// Requests in the slice ($1 project, $2 from, $3 to), from any source. received_at
 // decides which slice a request belongs to; the occurred_at bounds keep the read on the
 // (project_id, occurred_at) index and leave out old requests uploaded late.
-const IN_SLICE = `
+const ANY_IN_SLICE = `
   r.project_id = $1
   AND r.received_at >= $2::timestamptz AND r.received_at < $3::timestamptz
   AND r.occurred_at >= $2::timestamptz - interval '1 hour'
   AND r.occurred_at < $3::timestamptz + interval '5 minutes'
-  AND NOT COALESCE(${clientRequestSql('r.instrumentation', 'r.session_id')}, false)
   AND lower(COALESCE(r.environment, '')) NOT IN ('development', 'dev', 'local', 'test', 'testing')`;
+
+/** Recorded by a server SDK. Every check runs on these. */
+const IN_SLICE = `${ANY_IN_SLICE}
+  AND NOT ${FROM_BROWSER}`;
+
+/** Recorded in the browser. These carry no environment, so calls to a developer's machine are told by host. */
+const BROWSER_IN_SLICE = `${ANY_IN_SLICE}
+  AND ${FROM_BROWSER}
+  AND COALESCE(r.host, '') !~* '^(localhost|127[.]|10[.]|192[.]168[.]|\\[::1\\])|[.](localhost|local|test)(:[0-9]+)?$'`;
+
+// Supabase answers a wrong password with 400, not 401.
+const REJECTED = `(r.status_code IN (401, 403) OR (r.status_code = 400 AND r.route = '/auth/v1/token'))`;
 
 const BUCKET = `floor(extract(epoch FROM r.received_at) / ${BUCKET_MS / 1000})`;
 
@@ -148,8 +162,11 @@ export class DetectionService implements OnApplicationBootstrap, OnApplicationSh
         byId.set(sample.id, sample);
       }
       const samples = [...byId.values()];
+      const bursts = detectEndpointBursts(await this.endpointBuckets(db, slice));
+      const browserBursts = detectEndpointBursts(await this.browserEndpointBuckets(db, slice));
       const findings = mergeFindings([
-        ...detectEndpointBursts(await this.endpointBuckets(db, slice)),
+        ...bursts,
+        ...withoutServerDuplicates(browserBursts, bursts),
         ...detectProbing(await this.notFoundBuckets(db, slice)),
         ...detectExposedRoutes(await this.sensitiveRouteHits(db, slice)),
         ...samples.flatMap(detectInSample),
@@ -158,30 +175,55 @@ export class DetectionService implements OnApplicationBootstrap, OnApplicationSh
       ]);
       await this.save(db, project, findings);
       await db.query(
-        `INSERT INTO security_detection_state (project_id, processed_until) VALUES ($1, $2)
-         ON CONFLICT (project_id) DO UPDATE SET processed_until = EXCLUDED.processed_until`,
-        [project.id, to]
+        `INSERT INTO security_detection_state (project_id, processed_until, server_seen_at)
+         VALUES ($1, $3, (SELECT max(r.occurred_at) FROM api_requests r WHERE ${IN_SLICE}))
+         ON CONFLICT (project_id) DO UPDATE SET
+           processed_until = EXCLUDED.processed_until,
+           server_seen_at = GREATEST(security_detection_state.server_seen_at, EXCLUDED.server_seen_at)`,
+        slice
       );
     });
   }
 
-  private async endpointBuckets(db: QueryExecutor, slice: unknown[]): Promise<EndpointBucket[]> {
-    const auth = 'FILTER (WHERE r.status_code IN (401, 403))';
+  private endpointBuckets(db: QueryExecutor, slice: unknown[]): Promise<EndpointBucket[]> {
+    return this.burstBuckets<EndpointBucket>(db, slice, IN_SLICE, 'r.service');
+  }
+
+  /** Browser requests name no service, so the host called stands in for it. */
+  private async browserEndpointBuckets(db: QueryExecutor, slice: unknown[]): Promise<EndpointBucket[]> {
+    const buckets = await this.burstBuckets<EndpointBucket & { authSessions: number; errorSessions: number }>(
+      db,
+      slice,
+      BROWSER_IN_SLICE,
+      'COALESCE(r.service, r.host)'
+    );
+    return buckets.map(({ authSessions, errorSessions, ...bucket }) => ({ ...bucket, browser: { authSessions, errorSessions } }));
+  }
+
+  private async burstBuckets<T extends EndpointBucket>(
+    db: QueryExecutor,
+    slice: unknown[],
+    source: string,
+    service: string
+  ): Promise<T[]> {
+    const auth = `FILTER (WHERE ${REJECTED})`;
     const errors = 'FILTER (WHERE r.status_code BETWEEN 500 AND 599)';
-    const result = await db.query<EndpointBucket & Record<string, unknown>>(
-      `SELECT r.service, r.method, r.route,
+    const result = await db.query<T & Record<string, unknown>>(
+      `SELECT ${service} AS service, r.method, r.route,
          count(*)::int AS total,
          count(*) ${auth}::int AS "authFailures",
          min(r.occurred_at) ${auth} AS "authFirst",
          max(r.occurred_at) ${auth} AS "authLast",
          max(r.id) ${auth} AS "authSample",
+         count(DISTINCT r.session_id) ${auth}::int AS "authSessions",
          count(*) ${errors}::int AS "serverErrors",
          min(r.occurred_at) ${errors} AS "errorFirst",
          max(r.occurred_at) ${errors} AS "errorLast",
-         max(r.id) ${errors} AS "errorSample"
+         max(r.id) ${errors} AS "errorSample",
+         count(DISTINCT r.session_id) ${errors}::int AS "errorSessions"
        FROM api_requests r
-       WHERE ${IN_SLICE}
-       GROUP BY ${BUCKET}, r.service, r.method, r.route
+       WHERE ${source}
+       GROUP BY ${BUCKET}, ${service}, r.method, r.route
        HAVING count(*) ${auth} >= ${AUTH_FAILURE_MIN} OR count(*) ${errors} >= ${SERVER_ERROR_MIN}`,
       slice
     );
