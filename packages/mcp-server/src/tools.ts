@@ -5,6 +5,7 @@ import { incidentTools } from './incident-tools.js';
 import { productTools } from './product-tools.js';
 import { accountTools } from './account-tools.js';
 import { dataTools } from './data-tools.js';
+import { securityTools } from './security-tools.js';
 
 const FLAG_OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'not_contains', 'exists', 'not_exists', 'in'];
 
@@ -1085,6 +1086,7 @@ export const tools: Tool[] = [
     }
   },
   ...incidentTools,
+  ...securityTools,
   ...productTools,
   ...dataTools,
   ...accountTools

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- API security findings from your assistant:
+  - `list_security_findings` returns possible problems seen in recorded requests, most severe first, with the
+    endpoint, how to fix each one, and which checks are running. Needs `security:read`.
+  - `update_security_finding` resolves, ignores or reopens one. Needs `security:write`.
+- The hosted server can now be granted `security:read` (with read access) and `security:write` (when you allow
+  changes). Apps connected before this release need to reconnect to use these tools.
+
 ## 0.11.0
 
 - Export and import events from your assistant:

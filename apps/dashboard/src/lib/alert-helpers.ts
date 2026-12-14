@@ -8,8 +8,22 @@ export interface AlertDelivery {
   sentAt: string;
 }
 
+/** `security` reports new API security findings. An older API sends no kind: those are metric alerts. */
+export type AlertKind = 'metric' | 'security';
+
+/** The levels a security alert can start from, strictest first. */
+export const ALERT_SEVERITIES = [
+  { value: 'critical', label: 'Critical only' },
+  { value: 'high', label: 'High and critical' },
+  { value: 'medium', label: 'Medium and above' },
+  { value: 'low', label: 'All severities' }
+];
+
 export interface AlertRecord {
   id: string;
+  kind?: AlertKind;
+  /** Security alerts only. */
+  minSeverity?: string | null;
   name: string;
   eventName: string;
   measure: string;
@@ -90,8 +104,22 @@ function metricPhrase(alert: AlertRecord): string {
   return `count of "${alert.eventName}"`;
 }
 
+export function isSecurityAlert(alert: Pick<AlertRecord, 'kind'>): boolean {
+  return alert.kind === 'security';
+}
+
+export function severityLevelLabel(minSeverity: string | null | undefined): string {
+  return ALERT_SEVERITIES.find((item) => item.value === (minSeverity ?? 'high'))?.label ?? 'High and critical';
+}
+
+/** What a security alert does, for the form and the details view. */
+export function securityAlertSentence(minSeverity: string | null | undefined): string {
+  return `Tells you when an API security finding is new, comes back after being resolved, or gets more severe. Level: ${severityLevelLabel(minSeverity).toLowerCase()}.`;
+}
+
 /** The full sentence, for the details view. */
 export function humanReadableCondition(alert: AlertRecord): string {
+  if (isSecurityAlert(alert)) return securityAlertSentence(alert.minSeverity);
   const metric = metricPhrase(alert);
   const window = windowLabel(alert.windowHours);
   switch (alert.condition) {
@@ -125,6 +153,7 @@ export function thresholdLabel(alert: AlertRecord): string {
 
 /** One short line for a list row: `$api_request · count above 0 · 24 hours`. */
 export function ruleSummary(alert: AlertRecord): string {
+  if (isSecurityAlert(alert)) return `API security findings · ${severityLevelLabel(alert.minSeverity).toLowerCase()}`;
   const measure =
     alert.measure === 'unique' ? 'unique users' : alert.measure === 'sum' ? 'sum' : alert.measure === 'avg' ? 'average' : 'count';
   const property = (alert.measure === 'sum' || alert.measure === 'avg') && alert.property ? ` of ${alert.property}` : '';

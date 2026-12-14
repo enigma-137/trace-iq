@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
@@ -48,6 +48,8 @@ interface NotificationGroup {
   memberEmails: string[];
 }
 
+const SECURITY_ALERT: Partial<AlertFormData> = { name: 'New API security findings', kind: 'security', minSeverity: 'high' };
+
 const TEMPLATE_ALERTS: Array<{
   name: string;
   description: string;
@@ -88,6 +90,11 @@ const TEMPLATE_ALERTS: Array<{
         condition: 'below',
         threshold: 1
       }
+    },
+    {
+      name: 'API security findings',
+      description: 'Tells you when a new high or critical security problem shows up in your API requests.',
+      data: SECURITY_ALERT
     }
   ];
 
@@ -158,7 +165,8 @@ export function AlertManager({
   eventNames,
   notificationGroups,
   chatChannels,
-  alertsAvailable
+  alertsAvailable,
+  startWithSecurity = false
 }: {
   alerts: Alert[];
   recentEvents: AlertEvent[];
@@ -166,6 +174,8 @@ export function AlertManager({
   notificationGroups: NotificationGroup[];
   chatChannels: ChatChannelOption[];
   alertsAvailable: boolean;
+  /** Open the form on a security alert, for the link from the Security section. */
+  startWithSecurity?: boolean;
 }) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const router = useRouter();
@@ -228,9 +238,19 @@ export function AlertManager({
     setIsAlertModalOpen(true);
   }
 
+  useEffect(() => {
+    if (!startWithSecurity) return;
+    if (alertsAvailable) handleOpenCreateAlert(SECURITY_ALERT);
+    // Drop the parameter, so a refresh or going back does not open the form again.
+    router.replace('/dashboard/alerts', { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function handleOpenDuplicateAlert(alert: Alert) {
     handleOpenCreateAlert({
       name: `${alert.name} (Copy)`,
+      kind: alert.kind,
+      minSeverity: alert.minSeverity ?? undefined,
       eventName: alert.eventName,
       measure: alert.measure,
       property: alert.property ?? undefined,
@@ -426,7 +446,7 @@ export function AlertManager({
         <div className="max-w-2xl">
           <p className="text-sm leading-6 text-neutral-500 dark:text-slate-400">
             Watch any event count, unique users or property average over a rolling window, and get an email or webhook the
-            moment it crosses a threshold, drops, or spikes.
+            moment it crosses a threshold, drops, or spikes. You can also be told about new API security findings.
           </p>
         </div>
         <button
@@ -547,14 +567,14 @@ export function AlertManager({
               <p className="mx-auto mt-1.5 max-w-md text-sm leading-6 text-neutral-500 dark:text-slate-400">
                 Pick a starting point below or build your own. You can test any alert against live data before it goes out.
               </p>
-              <div className="mx-auto mt-6 grid max-w-2xl gap-3 text-left sm:grid-cols-3">
+              <div className="mx-auto mt-6 grid max-w-2xl gap-3 text-left sm:grid-cols-2">
                 {TEMPLATE_ALERTS.map((tmpl) => (
                   <button
                     key={tmpl.name}
                     type="button"
                     onClick={() => handleOpenCreateAlert(tmpl.data)}
                     disabled={createDisabled}
-                    className="group rounded-xl border border-neutral-200 p-4 transition hover:border-blue-500 hover:bg-blue-50/40 disabled:opacity-50 dark:border-slate-800 dark:hover:border-blue-500/60 dark:hover:bg-blue-500/5"
+                    className="group rounded-xl border border-neutral-200 p-4 text-left transition hover:border-blue-500 hover:bg-blue-50/40 disabled:opacity-50 dark:border-slate-800 dark:hover:border-blue-500/60 dark:hover:bg-blue-500/5"
                   >
                     <span className="flex items-center justify-between gap-2 text-sm font-semibold text-neutral-900 group-hover:text-blue-600 dark:text-white dark:group-hover:text-blue-400">
                       {tmpl.name}
@@ -640,7 +660,7 @@ export function AlertManager({
                         {formatRelative(event.triggeredAt)}
                       </time>
                     </div>
-                    <p className="mt-0.5 text-xs leading-5 text-neutral-500 dark:text-slate-400">{event.message}</p>
+                    <p className="mt-0.5 whitespace-pre-line break-words text-xs leading-5 text-neutral-500 dark:text-slate-400">{event.message}</p>
                   </li>
                 ))}
               </ol>

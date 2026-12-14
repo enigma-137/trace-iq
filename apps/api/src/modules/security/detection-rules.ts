@@ -16,6 +16,12 @@ import { REDACTED } from '../requests/request-capture';
 export type FindingSeverity = 'low' | 'medium' | 'high' | 'critical';
 export const SEVERITY_RANK: Record<FindingSeverity, number> = { low: 1, medium: 2, high: 3, critical: 4 };
 
+/** A severity column as its rank, for comparing and sorting in SQL. */
+export function severityRankSql(expression: string): string {
+  const ranks = Object.entries(SEVERITY_RANK).map(([name, rank]) => `WHEN '${name}' THEN ${rank}`);
+  return `(CASE ${expression} ${ranks.join(' ')} ELSE -1 END)`;
+}
+
 /** What a rule needs: recorded metadata, or captured headers / bodies. */
 export type RuleRequirement = 'metadata' | 'headers' | 'bodies';
 

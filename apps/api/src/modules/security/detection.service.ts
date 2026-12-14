@@ -25,6 +25,7 @@ import {
   detectMissingHeaders,
   detectProbing,
   mergeFindings,
+  severityRankSql,
   withoutServerDuplicates
 } from './detection-rules';
 
@@ -69,6 +70,13 @@ const BROWSER_IN_SLICE = `${ANY_IN_SLICE}
 
 // Supabase answers a wrong password with 400, not 401.
 const REJECTED = `(r.status_code IN (401, 403) OR (r.status_code = 400 AND r.route = '/auth/v1/token'))`;
+
+// On a repeat of a known finding: seen again after it was resolved (the first time only),
+// or more severe than it has been. Either one is reported to alerts again.
+const REOPENED = `(security_findings.status = 'resolved'
+  AND EXCLUDED.last_seen_at > security_findings.resolved_at
+  AND security_findings.last_seen_at <= security_findings.resolved_at)`;
+const WORSE = `(${severityRankSql('EXCLUDED.severity')} > ${severityRankSql('COALESCE(security_findings.notify_severity, security_findings.severity)')})`;
 
 const BUCKET = `floor(extract(epoch FROM r.received_at) / ${BUCKET_MS / 1000})`;
 
@@ -381,10 +389,14 @@ export class DetectionService implements OnApplicationBootstrap, OnApplicationSh
       await db.query(
         `INSERT INTO security_findings (
            id, organization_id, project_id, source, rule_id, fingerprint, severity,
-           service, method, route, evidence, sample_request_id, occurrences, first_seen_at, last_seen_at
-         ) VALUES ($1, $2, $3, 'passive', $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14)
+           service, method, route, evidence, sample_request_id, occurrences, first_seen_at, last_seen_at,
+           notify_at, notify_severity
+         ) VALUES ($1, $2, $3, 'passive', $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, clock_timestamp(), $6)
          ON CONFLICT (project_id, fingerprint) DO UPDATE SET
            severity = EXCLUDED.severity,
+           notify_at = CASE WHEN ${REOPENED} OR ${WORSE} THEN clock_timestamp() ELSE security_findings.notify_at END,
+           notify_severity = CASE WHEN ${REOPENED} OR ${WORSE} THEN EXCLUDED.severity
+             ELSE COALESCE(security_findings.notify_severity, security_findings.severity) END,
            evidence = EXCLUDED.evidence,
            sample_request_id = EXCLUDED.sample_request_id,
            occurrences = security_findings.occurrences + EXCLUDED.occurrences,
