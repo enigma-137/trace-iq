@@ -1,0 +1,12 @@
+# Caps Docker container logs. Docker does not limit them by default, and a limit set in
+# docker-compose.yml only applies once a container is recreated; this needs no restart.
+# Install: sudo install -o root -g root -m 644 scripts/docker-logs.logrotate /etc/logrotate.d/docker-containers
+/var/lib/docker/containers/*/*-json.log {
+    daily
+    maxsize 200M
+    rotate 3
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

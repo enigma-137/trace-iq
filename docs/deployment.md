@@ -253,6 +253,25 @@ Setup:
 
 Do not run `docker compose down -v`; the `-v` flag removes the PostgreSQL volume. The historical `migrate-to-vps.sh` script is a one-time Neon migration utility and must not be part of an ordinary deployment.
 
+### Disk space
+
+A full disk stops PostgreSQL and takes the API down with it. Two things keep it in check. Set both up once on the VPS, from `/opt/traceiq`.
+
+Container logs: Docker does not limit them, so logrotate does. It runs daily and keeps three compressed copies of each log, without restarting any container:
+
+```bash
+sudo install -o root -g root -m 644 scripts/docker-logs.logrotate /etc/logrotate.d/docker-containers
+sudo logrotate --debug /etc/logrotate.d/docker-containers
+```
+
+Old images and build cache: `scripts/vps-cleanup.sh` removes TraceIQ images no container uses and build cache, once they are over 7 days old. It leaves volumes, databases and backups alone (each deploy already trims backups to the 14 most recent). To run it every Sunday at 04:00, add this with `crontab -e` as the user that owns `/opt/traceiq`:
+
+```cron
+0 4 * * 0 /opt/traceiq/scripts/vps-cleanup.sh >> "$HOME/traceiq-cleanup.log" 2>&1
+```
+
+The log ends with a warning when the disk is still over 80% full. Nobody is notified of that, so also set a disk usage alert in your server monitoring.
+
 ## Local development
 
 Follow the repository [local quickstart](../README.md#local-quickstart). It uses the same PostgreSQL 18, Redis 7, and API containers while the dashboard runs with the Next.js development server.
