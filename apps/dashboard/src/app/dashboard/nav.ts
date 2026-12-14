@@ -34,7 +34,7 @@ export const navGroups: NavGroup[] = [
     key: 'observability',
     label: 'Observability',
     items: [
-      { label: 'API performance', href: '/dashboard/api-performance', key: 'api-performance' },
+      { label: 'API performance & security', href: '/dashboard/api-performance', key: 'api-performance' },
       { label: 'Requests', href: '/dashboard/requests', key: 'requests' },
       { label: 'Logs', href: '/dashboard/logs', key: 'logs' },
       { label: 'Errors', href: '/dashboard/errors', key: 'errors' },

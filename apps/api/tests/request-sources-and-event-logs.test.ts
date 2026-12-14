@@ -36,6 +36,12 @@ describe('API performance timing source', () => {
     expect(db.queryCalls(/AS p50/)[0].text).not.toContain("IN ('browser')");
   });
 
+  it('lists 8 endpoints by default and up to 50 on request', async () => {
+    const { db, service } = serviceWith({ server: 10, client: 0 });
+    for (const size of [undefined, '25', '999', 'junk']) await service.getApiPerformance(user, '7', undefined, undefined, size);
+    expect(db.queryCalls(/LIMIT \$3/).map((call) => call.values[2])).toEqual([8, 25, 50, 8]);
+  });
+
   it('honours an explicit client source', async () => {
     const { db, service } = serviceWith({ server: 10, client: 40 });
     const result = await service.getApiPerformance(user, '7', undefined, 'client');

@@ -72,9 +72,10 @@ export class FindingsService {
     const limit = Math.max(1, Math.min(this.wholeNumber('limit', query.limit, DEFAULT_LIMIT), MAX_LIMIT));
     const offset = this.wholeNumber('offset', query.offset, 0);
     const counts = { all: 0, open: 0, regressed: 0, resolved: 0, ignored: 0 };
+    const severityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
 
     const project = await this.projects.resolveActiveProject(user, query.projectId);
-    if (!project) return { project: null, detectionEnabled: false, findings: [], counts, checks: [] };
+    if (!project) return { project: null, detectionEnabled: false, findings: [], total: 0, counts, severityCounts, checks: [] };
 
     const listed = await this.database.query<FindingRow>(
       `SELECT * FROM (SELECT ${COLUMNS} FROM security_findings WHERE project_id = $1) f
@@ -85,13 +86,20 @@ export class FindingsService {
        LIMIT $5 OFFSET $6`,
       [project.id, status, severity, rule, limit, offset]
     );
-    const counted = await this.database.query<{ status: FindingStatus; total: number }>(
-      `SELECT ${STATUS_SQL} AS status, count(*)::int AS total FROM security_findings WHERE project_id = $1 GROUP BY 1`,
+    const counted = await this.database.query<{ status: FindingStatus; severity: FindingSeverity; ruleId: string; total: number }>(
+      `SELECT ${STATUS_SQL} AS status, severity, rule_id AS "ruleId", count(*)::int AS total
+       FROM security_findings WHERE project_id = $1 GROUP BY 1, 2, 3`,
       [project.id]
     );
+    let total = 0;
     for (const row of counted.rows) {
-      counts[row.status] = row.total;
+      counts[row.status] += row.total;
       counts.all += row.total;
+      const inStatus = status === 'all' || row.status === status || (status === 'open' && row.status === 'regressed');
+      if (!inStatus || (rule && row.ruleId !== rule)) continue;
+      // Severity counts ignore the severity filter, so each one says what choosing it would show.
+      severityCounts[row.severity] += row.total;
+      if (!severity || row.severity === severity) total += row.total;
     }
     // "Open" includes regressions, as it does for error issues: they need attention again.
     counts.open += counts.regressed;
@@ -100,7 +108,10 @@ export class FindingsService {
       project,
       detectionEnabled: isDetectionEnabled(project.id),
       findings: listed.rows.map(describe),
+      /** How many findings match the filters, across every page. */
+      total,
       counts,
+      severityCounts,
       checks: await this.checks(project.id)
     };
   }

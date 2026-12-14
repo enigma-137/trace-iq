@@ -2219,9 +2219,10 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
           Track the latency, errors, and traffic of <strong>your own API endpoints</strong>. Each request becomes a
           reserved <Mono>$api_request</Mono> event, and the{' '}
           <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/api-performance">
-            API performance
+            API performance &amp; security
           </a>{' '}
-          page ranks your slowest (by p95), most error-prone, and busiest endpoints.
+          page ranks your slowest (by p95) and most error-prone endpoints, and lists possible security problems seen in
+          the same requests.
         </P>
         <P>
           <strong>Backend (Node/Express)</strong> — one line of middleware times every request:
@@ -2789,7 +2790,7 @@ def verify_webhook(raw_body: bytes, signature_header: str, timestamp_header: str
             ['Web analytics', 'Visitors, sessions, bounce rate, top paths, sources, devices, geography, active hours, and frustrating pages.'],
             ['Session Replay', 'Consent-aware, sanitized rrweb session reconstruction with project sampling, separate retention, and isolated playback.'],
             ['Errors', 'Grouped exceptions with occurrences, affected users, stack traces, and browser/OS breakdown.'],
-            ['API performance', 'Per-endpoint latency (p95), error rate, and traffic from $api_request events — slowest, most error-prone, and busiest routes.'],
+            ['API performance', 'Per-endpoint latency (p95), error rate, and traffic from $api_request events: the slowest and most error-prone routes.'],
             ['Alerts', 'Watch a metric on a rolling window and fire when it crosses a threshold or drops/spikes vs. the previous period; firings can POST to a webhook and/or email recipients or notification groups, with per-recipient delivery status.'],
             ['Feature flags', 'Deterministic percentage rollouts, per-user overrides, property-targeting segments, and JSON payloads (remote config) evaluated by the SDK.'],
             ['Experiments', 'A/B and multivariate tests: weighted, sticky variant assignment from the SDK, exposure tracking, and per-variant conversion, uplift and significance against a goal event.'],

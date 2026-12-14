@@ -99,12 +99,10 @@ describe('API Performance → Requests navigation', () => {
     expect(params.get('to')).toBe('2026-10-15T00:00:00.000Z');
   });
 
-  it('wires every API Performance endpoint panel to Requests', () => {
+  it('keeps the API page to two endpoint lists, both linked to Requests', () => {
     const source = read('../src/app/dashboard/api-performance/page.tsx');
-    expect(source).toContain('requestsHrefForEndpoint');
-    expect(source.match(/link=\{\{ days, projectId: canonicalProjectId/g)?.length).toBe(4);
-    // The flow-architecture overview stays.
-    expect(source).toContain('<SvgNodeFlowGraph');
+    expect(source.match(/<EndpointList\n/g)?.length).toBe(2);
+    expect(source.match(/href: requestsHrefForEndpoint\(\{/g)?.length).toBe(2);
   });
 
   it('registers Requests under Observability next to API performance', () => {

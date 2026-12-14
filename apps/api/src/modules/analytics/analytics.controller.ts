@@ -49,11 +49,12 @@ export class AnalyticsController {
     @Headers('authorization') authorization?: string,
     @Query('days') days?: string,
     @Query('projectId') projectId?: string,
-    @Query('source') source?: string
+    @Query('source') source?: string,
+    @Query('endpoints') endpoints?: string
   ) {
     const user = await this.authService.getDashboardUser(authorization);
     this.authService.requireScope(user, 'analytics:read');
-    return this.analyticsService.getApiPerformance(user, days, projectId, source);
+    return this.analyticsService.getApiPerformance(user, days, projectId, source, endpoints);
   }
 
   @Get('insights/event-names')

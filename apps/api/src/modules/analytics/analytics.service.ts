@@ -1905,7 +1905,10 @@ export class AnalyticsService {
   // is the whole round trip (DNS, TLS, the network to the host, queueing), so mixing
   // it with handler time makes a 5 ms endpoint look like a 700 ms one. With no
   // explicit `source`, server timings are shown whenever the project sends any.
-  async getApiPerformance(user: DashboardUser, daysParam?: string, projectId?: string, sourceParam?: string) {
+  //
+  // Each list holds 8 endpoints unless `endpointsParam` asks for more (up to 50).
+  async getApiPerformance(user: DashboardUser, daysParam?: string, projectId?: string, sourceParam?: string, endpointsParam?: string) {
+    const listSize = Math.min(Math.max(Math.trunc(Number(endpointsParam)) || 8, 1), 50);
     const project = await this.projects.resolveActiveProject(user, projectId);
     const days = this.clampApiDays(daysParam);
 
@@ -1976,8 +1979,8 @@ export class AnalyticsService {
          SELECT method, path, status, count(*)::int AS count
          FROM base WHERE ${failedStatusSql('status')}
          GROUP BY method, path, status
-         ORDER BY count DESC LIMIT 8`,
-        [project.id, days]
+         ORDER BY count DESC LIMIT $3`,
+        [project.id, days, listSize]
       ),
       this.database.query<ApiSummaryRow>(
         `${base}
@@ -2011,10 +2014,10 @@ export class AnalyticsService {
         p95: s?.p95 ?? 0,
         avg: s?.avg ?? 0
       },
-      highestLatency: [...rows].sort((a, b) => b.p95 - a.p95).slice(0, 8),
+      highestLatency: [...rows].sort((a, b) => b.p95 - a.p95).slice(0, listSize),
       highestError: errors.rows,
-      mostRequests: [...rows].sort((a, b) => b.count - a.count).slice(0, 8),
-      leastRequests: [...rows].sort((a, b) => a.count - b.count).slice(0, 8)
+      mostRequests: [...rows].sort((a, b) => b.count - a.count).slice(0, listSize),
+      leastRequests: [...rows].sort((a, b) => a.count - b.count).slice(0, listSize)
     };
   }
 
