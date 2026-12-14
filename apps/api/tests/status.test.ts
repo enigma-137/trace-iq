@@ -107,4 +107,50 @@ describe('status monitor', () => {
     expect(values).toEqual(expect.arrayContaining(['ingestion', '2026-10-22T12:00:00.000Z', 'down']));
     expect(values).toEqual(expect.arrayContaining(['api', '2026-10-22T12:01:00.000Z', 'operational']));
   });
+
+  describe('while status_checks cannot be written', () => {
+    /** Rejects what PostgreSQL rejects: an upsert with the same component and minute twice. */
+    function setup() {
+      const state = { writable: false, inserts: [] as unknown[][], saved: new Map<string, unknown>() };
+      const query = vi.fn(async (sql: string, values: unknown[] = []) => {
+        if (!String(sql).includes('INSERT INTO status_checks')) return { rows: [], rowCount: 1 };
+        state.inserts.push(values);
+        if (!state.writable) throw new Error('relation "status_checks" does not exist');
+        const rows = Array.from({ length: values.length / 4 }, (_, i) => values.slice(i * 4, i * 4 + 4));
+        const keys = rows.map(([component, minute]) => `${component} ${minute}`);
+        if (new Set(keys).size !== keys.length) throw new Error('ON CONFLICT DO UPDATE command cannot affect row a second time');
+        rows.forEach((row, i) => state.saved.set(keys[i], row[2]));
+        return { rows: [], rowCount: rows.length };
+      });
+      const service = new StatusService({ query } as never);
+      const start = Date.parse('2026-10-22T00:00:00Z');
+      // Every 30 seconds, as in production, so each minute is checked twice.
+      const run = async (from: number, to: number) => {
+        for (let i = from; i < to; i += 1) await service.recordChecks(new Date(start + i * 30_000));
+      };
+      return { state, run };
+    }
+
+    it('retries one small statement instead of the whole backlog', async () => {
+      const { state, run } = setup();
+      await run(0, 400);
+      expect(state.inserts).toHaveLength(400);
+      expect(Math.max(...state.inserts.map((values) => values.length / 4))).toBeLessThanOrEqual(50);
+    });
+
+    it('saves the whole backlog once writing works again', async () => {
+      const { state, run } = setup();
+      await run(0, 400); // 200 minutes
+      state.writable = true;
+      await run(400, 401);
+      expect(state.saved.size).toBe(201 * 3);
+      expect(state.saved.get('ingestion 2026-10-22T00:00:00.000Z')).toBe('down');
+      expect(state.saved.get('api 2026-10-22T00:00:00.000Z')).toBe('operational');
+
+      state.inserts = [];
+      await run(402, 403);
+      expect(state.inserts).toHaveLength(1);
+      expect(state.inserts[0]).toHaveLength(3 * 4); // nothing left over
+    });
+  });
 });
