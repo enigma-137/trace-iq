@@ -96,6 +96,45 @@ jobs:
           path: apps/dashboard/test-results
           retention-days: 7
 
+  migrations:
+    name: Migrations on a new and an older database
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: traceiq
+          POSTGRES_PASSWORD: traceiq
+          POSTGRES_DB: traceiq
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U traceiq -d traceiq"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://traceiq:traceiq@localhost:5432/traceiq
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      # The sandbox database stopped at 0030; the second run takes it from there to the latest.
+      - name: Migrate to 0030, then to the latest
+        run: |
+          mkdir /tmp/later
+          for file in apps/api/migrations/*.sql; do
+            number="$(basename "$file" | cut -c1-4)"
+            if [ "$number" -gt 0030 ]; then mv "$file" /tmp/later/; fi
+          done
+          npm run migrate --workspace=@traceiq/api
+          mv /tmp/later/*.sql apps/api/migrations/
+          npm run migrate --workspace=@traceiq/api
+      - name: A second run has nothing to do
+        run: npm run migrate --workspace=@traceiq/api | grep "No pending migrations"
+
   go:
     name: Go SDK checks
     runs-on: ubuntu-latest

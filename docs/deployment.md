@@ -142,9 +142,8 @@ Point the local dashboard at the temporary API before starting Next.js:
 NEXT_PUBLIC_API_URL=https://billing-test.traceiq.run
 ```
 
-After deploying billing changes, apply all migrations through
-`0030_billing_subscription_change_state.sql` to `traceiq_billing_test`, never
-the production `traceiq` database. Migration `0029_billing_subscription_period.sql`
+Automatic deploys migrate `traceiq_billing_test` along with production. To do it by
+hand, run `docker compose run --rm --no-deps sandbox-migrate` on the VPS. Migration `0029_billing_subscription_period.sql`
 must not be edited after application; `0030` is additive on top of it. Then sign in locally, complete Setup, and use
 Settings -> Billing -> Upgrade monthly. The success relay returns to
 `http://localhost:3000/billing/success`; that page polls briefly for the
@@ -243,7 +242,7 @@ curl http://127.0.0.1:4000/health
 
 ### Automatic deploys
 
-`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, tags them `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it removes TraceIQ images no container uses and any build cache. The `migrate` service applies migrations before `api` starts, so a failed migration fails the job and leaves the previous API running. The job then waits for `/health`.
+`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it checks that at least 10 GB of disk is free, backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, applies migrations with the new `migrate` image, tags the images `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it migrates the sandbox database (`sandbox-migrate`, only a warning if it fails) and removes TraceIQ images no container uses and any build cache. Migrations run before any container is replaced, so a failed one fails the job with its output in the log and leaves the previous version running. Migrations that had already been applied in that run stay applied, so each one must also work with the previous version of the code. The job then waits for `/health`.
 
 Setup:
 

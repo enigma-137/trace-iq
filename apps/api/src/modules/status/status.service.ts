@@ -65,6 +65,9 @@ const DATABASE_TIMEOUT_MS = 5_000;
 const DATABASE_DEGRADED_MS = 1_500;
 // Keep up to two days of checks in memory while the database cannot be written.
 const MAX_PENDING_CHECKS = 2 * 1_440 * STATUS_COMPONENTS.length;
+// Sent per statement, so that while writes fail only a small one is retried (and logged by
+// PostgreSQL) every 30 seconds, not the whole backlog.
+const FLUSH_BATCH_SIZE = 50;
 const SUMMARY_CACHE_MS = 30_000;
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -104,11 +107,16 @@ export class StatusService implements OnApplicationBootstrap, OnApplicationShutd
     // Ingestion depends on the API accepting requests and the database accepting
     // writes, so writing this batch is itself the ingestion check.
     const ingestion: PendingCheck = { component: 'ingestion', minute, status: database.status, latencyMs: null };
-    const written = await this.flush([...this.pending, ingestion]);
+    const checks = mergeChecks([...this.pending, ingestion]);
+    let saved = 0;
+    while (saved < checks.length && (await this.flush(checks.slice(saved, saved + FLUSH_BATCH_SIZE)))) {
+      saved = Math.min(saved + FLUSH_BATCH_SIZE, checks.length);
+    }
+    const written = saved === checks.length;
     if (written) {
       this.pending = [];
     } else {
-      this.pending.push({ ...ingestion, status: 'down' });
+      this.pending = mergeChecks([...checks.slice(saved), { ...ingestion, status: 'down' }]);
       if (this.pending.length > MAX_PENDING_CHECKS) this.pending.splice(0, this.pending.length - MAX_PENDING_CHECKS);
     }
 
@@ -174,7 +182,7 @@ export class StatusService implements OnApplicationBootstrap, OnApplicationShutd
       return `($${base + 1}, $${base + 2}::timestamptz, $${base + 3}, $${base + 4}::int)`;
     });
     try {
-      // Several checks land in the same minute; keep the worst one.
+      // Two checks land in the same minute; keep the worst one.
       await this.database.query(`
         INSERT INTO status_checks (component, minute, status, latency_ms)
         VALUES ${tuples.join(', ')}
@@ -192,6 +200,26 @@ export class StatusService implements OnApplicationBootstrap, OnApplicationShutd
       return false;
     }
   }
+}
+
+const SEVERITY: Record<ComponentStatus, number> = { operational: 0, degraded: 1, down: 2 };
+
+/**
+ * One check per component and minute, keeping the worst. PostgreSQL rejects an upsert that
+ * changes the same row twice, so a backlog with two checks per minute could never be saved.
+ */
+function mergeChecks(checks: PendingCheck[]): PendingCheck[] {
+  const merged = new Map<string, PendingCheck>();
+  for (const check of checks) {
+    const key = `${check.component}:${check.minute}`;
+    const existing = merged.get(key);
+    merged.set(key, existing ? {
+      ...check,
+      status: SEVERITY[existing.status] > SEVERITY[check.status] ? existing.status : check.status,
+      latencyMs: existing.latencyMs === null ? check.latencyMs : Math.max(existing.latencyMs, check.latencyMs ?? 0)
+    } : check);
+  }
+  return [...merged.values()];
 }
 
 /**
