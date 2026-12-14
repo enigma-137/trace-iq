@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- `create_alert` can now say where the alert goes: `emailRecipients`, `webhookUrl`, `notificationGroupIds` and
+  `chatChannelIds` (connected Telegram chats and Slack channels). TraceIQ requires at least one, and the tool had no
+  way to give it, so every call failed. `list_alerts` returns the groups and channels with their ids.
+- Alerts send data out of TraceIQ, so `create_alert` asks you to confirm the destination in clients that support it.
+
 ## 0.11.0
 
 - Export and import events from your assistant:

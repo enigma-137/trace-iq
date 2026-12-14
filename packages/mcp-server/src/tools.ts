@@ -1,3 +1,4 @@
+import { alertDestinations } from './alert-destinations.js';
 import { request } from './client.js';
 import { compactTimeline, shapeResponse } from './shape.js';
 import { Tool, JsonObject, JsonValue } from './types.js';
@@ -567,7 +568,9 @@ export const tools: Tool[] = [
   {
     name: 'list_alerts',
     title: 'List alerts',
-    description: 'List the configured alerts and the most recent times they fired.',
+    description:
+      'List the configured alerts and the most recent times they fired. Also returns the project’s notificationGroups and ' +
+      'chatChannels (connected Telegram chats and Slack channels), whose ids create_alert takes as destinations.',
     requiredScopes: ['alerts:read'],
     annotations: { readOnlyHint: true },
     schema: {
@@ -926,9 +929,12 @@ export const tools: Tool[] = [
   {
     name: 'create_alert',
     title: 'Create alert',
-    description: 'Create a metric alert (e.g. "notify when signups drops by 20%"). Non-destructive.',
+    description:
+      'Create a metric alert (e.g. "notify when signups drops by 20%"). Needs at least one destination: emailRecipients, ' +
+      'webhookUrl, notificationGroupIds or chatChannelIds. list_alerts returns the project’s notificationGroups and chatChannels ' +
+      'with their ids. Use only destinations the user asked for; alerts send data out of TraceIQ, so the user is asked to confirm them.',
     requiredScopes: ['alerts:write'],
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     schema: {
       type: 'object',
       properties: {
@@ -939,16 +945,36 @@ export const tools: Tool[] = [
         condition: { type: 'string', enum: ['above', 'below', 'drops_by', 'spikes_by'], default: 'above' },
         threshold: { type: 'number', description: 'Trigger threshold.' },
         windowHours: { type: 'integer', default: 24, description: 'Evaluation window in hours.' },
+        emailRecipients: { type: 'array', items: { type: 'string' }, description: 'Email addresses to notify.' },
+        webhookUrl: { type: 'string', description: 'Public http(s) URL to POST to when the alert fires.' },
+        notificationGroupIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Ids of notification groups to email, from notificationGroups in list_alerts.'
+        },
+        chatChannelIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Ids of connected Telegram chats or Slack channels to post to, from chatChannels in list_alerts.'
+        },
         projectId: { type: 'string', description: 'Optional project id.' }
       },
       required: ['name', 'eventName', 'threshold'],
       additionalProperties: false
     },
     handler: async (args) => {
+      const destinations = alertDestinations(args);
+      if (Object.keys(destinations).length === 0) {
+        throw new Error(
+          'Pick at least one destination: emailRecipients, webhookUrl, notificationGroupIds or chatChannelIds. ' +
+            'list_alerts returns the project’s notificationGroups and chatChannels.'
+        );
+      }
       const body: JsonObject = {
         name: args.name,
         eventName: args.eventName,
-        threshold: args.threshold
+        threshold: args.threshold,
+        ...destinations
       };
       if (args.measure !== undefined) body.measure = args.measure;
       if (args.property !== undefined) body.property = args.property;
