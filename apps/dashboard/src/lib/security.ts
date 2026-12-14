@@ -28,7 +28,8 @@ export interface SecurityFinding {
 export interface SecurityCheck {
   id: string;
   title: string;
-  requires: 'metadata' | 'headers' | 'bodies';
+  /** What the check needs. `server`: requests recorded by a server SDK, and none has arrived lately. */
+  requires: 'metadata' | 'headers' | 'bodies' | 'server';
   active: boolean;
 }
 
@@ -91,14 +92,25 @@ export function sampleRequestHref(requestId: string, projectId?: string | null):
 const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString('en') : '0');
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 
+/** True when the finding comes from browser requests, which is weaker evidence than a server's. */
+export function isSeenInBrowser({ evidence }: Pick<SecurityFinding, 'evidence'>): boolean {
+  return evidence.seenIn === 'browser';
+}
+
+function browserNote(evidence: Record<string, unknown>): string {
+  if (evidence.seenIn !== 'browser') return '';
+  if (evidence.sessions === 1) return ' All came from one browser session, which is often an expired sign-in being retried.';
+  return ` They came from ${count(evidence.sessions)} browser sessions.`;
+}
+
 /** What was seen, in a sentence or two, with any paths or names listed separately. */
 export function describeEvidence({ ruleId, evidence }: Pick<SecurityFinding, 'ruleId' | 'evidence'>): { text: string; items: string[] } {
   const minutes = count(evidence.windowMinutes);
   switch (ruleId) {
     case 'auth_failure_burst':
-      return { text: `${count(evidence.rejected)} of ${count(evidence.total)} requests were rejected with 401 or 403 within ${minutes} minutes.`, items: [] };
+      return { text: `${count(evidence.rejected)} of ${count(evidence.total)} requests were rejected within ${minutes} minutes.${browserNote(evidence)}`, items: [] };
     case 'server_error_burst':
-      return { text: `${count(evidence.failed)} of ${count(evidence.total)} requests failed with a 5xx status within ${minutes} minutes.`, items: [] };
+      return { text: `${count(evidence.failed)} of ${count(evidence.total)} requests failed with a 5xx status within ${minutes} minutes.${evidence.seenIn === 'browser' ? ` They came from ${count(evidence.sessions)} browser ${evidence.sessions === 1 ? 'session' : 'sessions'}.` : ''}`, items: [] };
     case 'path_probing':
       return {
         text: `${count(evidence.notFound)} requests to ${count(evidence.differentPaths)} different paths returned 404 within ${minutes} minutes. Some of the paths:`,

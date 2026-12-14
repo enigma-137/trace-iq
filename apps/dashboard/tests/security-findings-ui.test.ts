@@ -4,6 +4,7 @@ import {
   describeEvidence,
   findingHref,
   findingsApiQuery,
+  isSeenInBrowser,
   sampleRequestHref
 } from '../src/lib/security';
 
@@ -27,9 +28,17 @@ describe('security finding links and queries', () => {
 });
 
 describe('describeEvidence', () => {
+  it('says when a burst was seen in browsers, and by how many sessions', () => {
+    const evidence = { rejected: 45, total: 45, windowMinutes: 5, seenIn: 'browser', sessions: 9 };
+    expect(isSeenInBrowser({ evidence })).toBe(true);
+    expect(describeEvidence({ ruleId: 'auth_failure_burst', evidence }).text).toContain('9 browser sessions');
+    expect(describeEvidence({ ruleId: 'auth_failure_burst', evidence: { ...evidence, sessions: 1 } }).text).toContain('one browser session');
+    expect(describeEvidence({ ruleId: 'auth_failure_burst', evidence: { rejected: 45, total: 45, windowMinutes: 5 } }).text).not.toContain('browser');
+  });
+
   it('puts counts in words', () => {
     expect(describeEvidence({ ruleId: 'auth_failure_burst', evidence: { rejected: 1200, total: 1300, windowMinutes: 5 } }).text).toBe(
-      '1,200 of 1,300 requests were rejected with 401 or 403 within 5 minutes.'
+      '1,200 of 1,300 requests were rejected within 5 minutes.'
     );
   });
 

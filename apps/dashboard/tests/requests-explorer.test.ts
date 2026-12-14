@@ -101,7 +101,7 @@ describe('API Performance → Requests navigation', () => {
 
   it('keeps the API page to two endpoint lists, both linked to Requests', () => {
     const source = read('../src/app/dashboard/api-performance/page.tsx');
-    expect(source.match(/<EndpointList\n/g)?.length).toBe(2);
+    expect(source.match(/<EndpointList\r?\n/g)?.length).toBe(2);
     expect(source.match(/href: requestsHrefForEndpoint\(\{/g)?.length).toBe(2);
   });
 

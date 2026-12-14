@@ -19,6 +19,7 @@ import {
   STATUS_TABS,
   describeEvidence,
   findingsApiQuery,
+  isSeenInBrowser,
   sampleRequestHref,
   type FindingFilters,
   type FindingSeverity,
@@ -259,7 +260,7 @@ export function SecurityFindings({
           </summary>
           <div className={`mt-3 ${cardShell} p-5`}>
             <CheckList checks={checks} enabled={detectionEnabled} />
-            {checks.some((check) => !check.active) ? <CaptureHelp projectId={projectId} /> : null}
+            <ChecksHelp checks={checks} projectId={projectId} />
           </div>
         </details>
       ) : null}
@@ -355,8 +356,9 @@ function FindingRow({ expanded, onToggle, ...props }: FindingProps & { expanded:
             {finding.method ? <MethodBadge method={finding.method} /> : null}
             <span className={finding.route ? 'truncate font-mono' : 'truncate'}>{finding.route ?? 'Whole service'}</span>
             {finding.service ? (
-              <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-px dark:bg-slate-800">{finding.service}</span>
+              <span className="min-w-0 truncate rounded bg-neutral-100 px-1.5 py-px dark:bg-slate-800">{finding.service}</span>
             ) : null}
+            {isSeenInBrowser(finding) ? <span className="shrink-0">Seen in browser</span> : null}
           </span>
         </span>
         <span className="mr-3 inline-block text-xs tabular-nums text-neutral-700 dark:text-slate-300 md:mr-0 md:block md:text-right">
@@ -436,7 +438,12 @@ function FindingDetail({ finding, projectId, saving, onStatus }: FindingProps) {
   );
 }
 
-const REQUIREMENTS = { metadata: '', headers: 'Needs header capture', bodies: 'Needs body capture' };
+const REQUIREMENTS = {
+  metadata: '',
+  server: 'Needs a server SDK',
+  headers: 'Needs header capture',
+  bodies: 'Needs body capture'
+};
 
 /** Every check, so the section says what it covers even with nothing to report. */
 function CheckList({ checks, enabled }: { checks: SecurityCheck[]; enabled: boolean }) {
@@ -462,7 +469,20 @@ function CheckList({ checks, enabled }: { checks: SecurityCheck[]; enabled: bool
   );
 }
 
-function CaptureHelp({ projectId }: { projectId: string | null }) {
+/** How to get the remaining checks running: the server SDK first, since capture depends on it. */
+function ChecksHelp({ checks, projectId }: { checks: SecurityCheck[]; projectId: string | null }) {
+  if (checks.every((check) => check.active)) return null;
+  if (checks.some((check) => check.requires === 'server')) {
+    return (
+      <p className="mt-4 text-xs text-neutral-500 dark:text-slate-400">
+        This project only sends browser requests. Add a{' '}
+        <Link href="/docs?page=api-performance" className={linkClass}>
+          server SDK
+        </Link>{' '}
+        to your backend to run the other checks.
+      </p>
+    );
+  }
   return (
     <p className="mt-4 text-xs text-neutral-500 dark:text-slate-400">
       Turn capture on under Capture settings on the{' '}
@@ -491,7 +511,7 @@ function NoFindingsYet({ enabled }: { enabled: boolean }) {
       </p>
       <p className="mx-auto mt-1.5 max-w-lg text-sm text-neutral-500 dark:text-slate-400">
         {enabled ? (
-          'Requests recorded by the server SDK are checked every 5 minutes, except those from development and test environments.'
+          'Recorded requests are checked every 5 minutes, except those from development and test environments.'
         ) : (
           <DetectionOffText />
         )}
