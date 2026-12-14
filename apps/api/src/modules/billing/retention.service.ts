@@ -95,11 +95,18 @@ export class RetentionService implements OnApplicationBootstrap, OnApplicationSh
           if (count < 1000) break;
         }
 
+        // Findings not seen again within the window go too. Their number per project is capped.
+        const findings = await client.query(`
+          DELETE FROM security_findings
+          WHERE project_id = $1 AND last_seen_at < now() - ($2::int * interval '1 day')
+        `, [project.id, retentionDays]);
+        projectDeleted += findings?.rowCount ?? 0;
+
         return projectDeleted;
       });
     }
 
-    if (deletedEvents > 0) this.logger.log(`Retention sweep deleted ${deletedEvents} expired records (events, logs & requests).`);
+    if (deletedEvents > 0) this.logger.log(`Retention sweep deleted ${deletedEvents} expired records (events, logs, requests & security findings).`);
     return { projectsScanned: projects.rows.length, deletedEvents };
   }
 

@@ -65,6 +65,7 @@ const SCOPE_GROUPS: ScopeGroup[] = [
   { key: 'funnels', label: 'Funnels', read: 'funnels:read', write: 'funnels:write', mcp: true },
   { key: 'users', label: 'Users', read: 'users:read', mcp: true },
   { key: 'errors', label: 'Errors', read: 'errors:read', write: 'errors:write', mcp: true },
+  { key: 'security', label: 'API security findings', read: 'security:read', write: 'security:write', mcp: false },
   { key: 'flags', label: 'Feature flags', read: 'flags:read', write: 'flags:write', mcp: true },
   { key: 'alerts', label: 'Alerts', read: 'alerts:read', write: 'alerts:write', mcp: true },
   { key: 'links', label: 'Short links', read: 'links:read', write: 'links:write', mcp: true },
