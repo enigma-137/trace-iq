@@ -18,6 +18,8 @@ export const ALLOWED_SCOPES = [
   'dashboards:write',
   'errors:read',
   'errors:write',
+  'security:read',
+  'security:write',
   'flags:read',
   'flags:write',
   'alerts:read',

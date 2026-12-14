@@ -94,6 +94,13 @@ plan entitlement. Set `RETENTION_SWEEP_INTERVAL_MS` to change the cadence. Event
 deletion never reduces the immutable monthly usage counters used for Cloud plan
 enforcement.
 
+API security detection is off by default. Set `SECURITY_DETECTION_PROJECTS` to a
+comma-separated list of project ids, or `all`, to have the API check recorded
+requests every five minutes and store findings in `security_findings`. The first
+run looks back 24 hours. Checks that read headers or bodies only work where the
+project's payload capture is on. Findings are available from
+`GET /v1/dashboard/security/findings` (tokens need `security:read`).
+
 In Cloud mode, active Bachs subscriptions are reconciled every six hours to
 repair missed webhook deliveries. `BILLING_RECONCILIATION_INTERVAL_MS` changes
 that cadence; webhook delivery remains the real-time path.

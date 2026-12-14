@@ -26,6 +26,7 @@ import { ImportsModule } from './modules/imports/imports.module';
 import { StatusPagesModule } from './modules/status-pages/status-pages.module';
 import { ObservabilityModule } from './modules/observability/observability.module';
 import { RequestsModule } from './modules/requests/requests.module';
+import { SecurityModule } from './modules/security/security.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { ReplayModule } from './modules/replay/replay.module';
@@ -84,6 +85,7 @@ import { ObservabilityInterceptor } from './common/interceptors/observability.in
     StatusPagesModule,
     ObservabilityModule,
     RequestsModule,
+    SecurityModule,
     AnalyticsModule,
     UsersModule,
     ReplayModule,
