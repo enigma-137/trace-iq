@@ -115,6 +115,15 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l .)"
 
+  compose-postgres:
+    name: Compose database survives recreation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recreate the database container and read the data back
+        run: bash scripts/test-compose-postgres.sh
+
   php:
     name: PHP SDK checks
     runs-on: ubuntu-latest
