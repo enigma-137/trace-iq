@@ -1,8 +1,9 @@
+import { alertDestinations, alertProblem, isSecurityAlert, minSeverity } from './alert-destinations.js';
 import { JsonObject } from './types.js';
 
 /**
  * Tools that change something people notice (deletes, flags that change what users see,
- * experiments and surveys starting or stopping). Before running one, the server asks the
+ * experiments and surveys starting or stopping) or send data out of TraceIQ. Before running one, the server asks the
  * user to confirm through MCP elicitation, when the client supports it. Clients without
  * elicitation still get the tool's destructiveHint and their own approval prompt.
  */
@@ -18,6 +19,21 @@ const CONFIRMATIONS: Record<string, (args: JsonObject) => string | null> = {
     return `Replace the steps of funnel ${name(args, 'funnelId')} with ${steps.join(' → ')}? Everyone on the project sees the new steps.`;
   },
   delete_funnel: (args) => `Delete funnel ${name(args, 'funnelId')}? Its saved definition is removed for everyone on the project.`,
+  create_alert: (args) => {
+    if (alertProblem(args)) return null; // the tool refuses it, so there is nothing to confirm
+    const { emailRecipients, webhookUrl, notificationGroupIds, chatChannelIds } = alertDestinations(args);
+    const list = (label: string, ids?: string[]) => (ids ? `${label} ${ids.map((id) => `"${id}"`).join(', ')}` : null);
+    const destinations = [
+      emailRecipients ? `email ${emailRecipients.join(', ')}` : null,
+      webhookUrl ? `webhook ${webhookUrl}` : null,
+      list('notification group', notificationGroupIds),
+      list('chat channel', chatChannelIds)
+    ].filter(Boolean);
+    const to = `send it to ${destinations.join('; ')}?`;
+    return isSecurityAlert(args)
+      ? `Create security alert ${name(args, 'name')} for findings of ${minSeverity(args)} severity or higher and ${to} Each time it fires, the new security findings and their endpoints go there.`
+      : `Create alert ${name(args, 'name')} on event ${name(args, 'eventName')} and ${to} Each time it fires, the event name and its current value go there.`;
+  },
   delete_alert: (args) => `Delete alert ${name(args, 'alertId')}? It stops notifying anyone.`,
   delete_cohort: (args) => `Delete cohort ${name(args, 'cohortId')}? Insights and flags that use it lose it.`,
   toggle_feature_flag: (args) =>
