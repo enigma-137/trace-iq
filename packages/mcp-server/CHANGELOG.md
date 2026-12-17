@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+- `create_alert` can now say where the alert goes: `emailRecipients`, `webhookUrl`, `notificationGroupIds` and
+  `chatChannelIds` (connected Telegram chats and Slack channels). TraceIQ requires at least one, and the tool had no
+  way to give it, so every call failed. `list_alerts` returns the groups and channels with their ids.
+- Alerts send data out of TraceIQ, so `create_alert` asks you to confirm the destination in clients that support it.
+- `create_alert` also makes security alerts: `kind: "security"` with `minSeverity` (default high) reports new API
+  security findings. A token also needs `security:read` for these.
+- Creating an alert with an access token needs a TraceIQ API from this release or later; older ones refuse it.
+
 ## 0.12.0
 
 - API security findings from your assistant:

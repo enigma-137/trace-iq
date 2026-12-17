@@ -266,7 +266,10 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
 ## Alerts
 
 - `list_alerts`
-- `create_alert`
+- `create_alert`: watch an event and notify at least one destination: `emailRecipients`, `webhookUrl`,
+  `notificationGroupIds` or `chatChannelIds` (`list_alerts` returns the ids for the last two). Asks you to confirm
+  the destination. With `kind: "security"` it reports new API security findings at `minSeverity` or higher
+  (default high) instead of watching an event; the token also needs `security:read`.
 - `set_alert_enabled`
 - `delete_alert`
 
@@ -409,7 +412,8 @@ Mutating tools require explicit write scopes.
 Destructive operations are annotated so MCP clients can distinguish them from read-only tools.
 
 In clients that support elicitation, the server also asks you to confirm before it deletes a funnel,
-alert or cohort, toggles a feature flag, or changes an experiment's or survey's status. If you decline,
+alert or cohort, creates an alert that sends data to the destination you gave, toggles a feature flag, or
+changes an experiment's or survey's status. If you decline,
 nothing is changed.
 
 When a call fails for lack of a scope, the error names the scopes the tool needs and where to create a

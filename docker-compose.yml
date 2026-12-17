@@ -11,7 +11,9 @@ services:
       POSTGRES_USER: traceiq
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18 keeps its data in /var/lib/postgresql/18/docker, so mount the parent.
+      # With the old /var/lib/postgresql/data, a newly created container refuses to start.
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U traceiq -d traceiq"]
       interval: 5s
@@ -149,6 +151,24 @@ services:
       TRACEIQ_DASHBOARD_URL: https://traceiq.run
     ports:
       - "127.0.0.1:8787:8787"
+
+  # Migrates sandbox-api's database. Only runs when named:
+  # `docker compose run --rm --no-deps sandbox-migrate` (every automatic deploy does this).
+  sandbox-migrate:
+    image: ghcr.io/enigma-137/trace-iq-api-slim:${TRACEIQ_IMAGE_TAG:-current}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: slim
+    profiles: ["sandbox-migrate"]
+    environment:
+      DATABASE_URL: postgresql://traceiq:${POSTGRES_PASSWORD}@postgres:5432/traceiq_billing_test
+      DATABASE_SSL: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["npm", "run", "migrate", "--workspace=@traceiq/api"]
+    restart: "no"
 
   sandbox-api:
     image: ghcr.io/enigma-137/trace-iq-api:${TRACEIQ_IMAGE_TAG:-current}

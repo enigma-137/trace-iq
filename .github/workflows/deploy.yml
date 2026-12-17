@@ -9,9 +9,9 @@ name: Deploy to VPS
 # The VPS only pulls them, tags them `current` (the tag docker-compose.yml uses by
 # default) and restarts, so a deploy no longer needs the server's CPU or build-cache disk.
 #
-# Migrations run as part of `docker compose up`: the `migrate` service applies them
-# and `api` only starts once it has exited successfully. A failed migration fails
-# this job and leaves the previous API container running.
+# Migrations run before any container is replaced. A failed migration prints its output,
+# fails this job and leaves the previous containers running, on the previous code and
+# images. The sandbox database is migrated last; a failure there is only a warning.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
 #   VPS_HOST         hostname or IP of the VPS
@@ -152,6 +152,13 @@ jobs:
             set -euo pipefail
             cd /opt/traceiq
 
+            # A full disk stops PostgreSQL. A deploy needs room for a backup and new images.
+            free_gb=$(($(df -Pk / | awk 'NR == 2 { print $4 }') / 1024 / 1024))
+            if [ "$free_gb" -lt 10 ]; then
+              echo "::error::Only ${free_gb} GB free on the VPS; a deploy needs 10 GB. Nothing was changed."
+              return 1
+            fi
+
             echo "Backing up PostgreSQL..."
             backup_dir=/opt/traceiq-backups
             mkdir -p "$backup_dir"
@@ -162,6 +169,7 @@ jobs:
             # Keep the 14 most recent backups.
             ls -1t "$backup_dir"/traceiq-*.sql.gz | tail -n +15 | xargs -r rm --
 
+            previous="$(git rev-parse HEAD)"
             echo "Updating to $DEPLOY_SHA..."
             git fetch origin main
             git merge --ff-only "$DEPLOY_SHA"
@@ -176,11 +184,21 @@ jobs:
             done
             docker logout ghcr.io
             test "$pulled" = 3
+
+            # Uses the new image by its SHA. `current` and the running containers only
+            # change once this has worked.
+            echo "Migrating..."
+            if ! TRACEIQ_IMAGE_TAG="$DEPLOY_SHA" docker compose run --rm -T --no-deps migrate < /dev/null 2>&1; then
+              git reset -q --keep "$previous" || true
+              echo "::error::Migration failed (output above). The previous version is still running."
+              return 1
+            fi
+
             for image in api api-slim mcp; do
               docker tag "$IMAGE_PREFIX-$image:$DEPLOY_SHA" "$IMAGE_PREFIX-$image:current"
             done
 
-            echo "Migrating and starting services..."
+            echo "Starting services..."
             docker compose up -d --no-build --remove-orphans < /dev/null
 
             echo "Waiting for API health..."
@@ -188,6 +206,11 @@ jobs:
               if curl -sf http://127.0.0.1:4000/health > /dev/null; then
                 echo "API healthy"
                 docker compose ps < /dev/null
+                # sandbox-api runs the same code on its own database. Production is already up,
+                # so a problem here is only a warning.
+                echo "Migrating the sandbox database..."
+                timeout 300 docker compose run --rm -T --no-deps sandbox-migrate < /dev/null 2>&1 \
+                  || echo "::warning::The sandbox database migration failed (output above). Production is not affected."
                 # Images no container uses any more (the previous deploy's), and any build
                 # cache from a manual build. Only TraceIQ's own images carry this label.
                 docker image prune -af --filter label=run.traceiq.image < /dev/null > /dev/null

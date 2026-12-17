@@ -142,9 +142,8 @@ Point the local dashboard at the temporary API before starting Next.js:
 NEXT_PUBLIC_API_URL=https://billing-test.traceiq.run
 ```
 
-After deploying billing changes, apply all migrations through
-`0030_billing_subscription_change_state.sql` to `traceiq_billing_test`, never
-the production `traceiq` database. Migration `0029_billing_subscription_period.sql`
+Automatic deploys migrate `traceiq_billing_test` along with production. To do it by
+hand, run `docker compose run --rm --no-deps sandbox-migrate` on the VPS. Migration `0029_billing_subscription_period.sql`
 must not be edited after application; `0030` is additive on top of it. Then sign in locally, complete Setup, and use
 Settings -> Billing -> Upgrade monthly. The success relay returns to
 `http://localhost:3000/billing/success`; that page polls briefly for the
@@ -241,9 +240,31 @@ docker compose ps
 curl http://127.0.0.1:4000/health
 ```
 
+### Moving to the PostgreSQL 18 volume mount
+
+Earlier versions of `docker-compose.yml` mounted `postgres_data` at `/var/lib/postgresql/data`. PostgreSQL 18 keeps its data in `/var/lib/postgresql/18/docker`, so the mount is now `/var/lib/postgresql`. The next `docker compose up` (or automatic deploy) recreates the `postgres` container once, which takes the database offline for a few seconds.
+
+Before updating, check where your data is:
+
+```bash
+docker compose exec -T postgres psql -U traceiq -d traceiq -Atc "SHOW data_directory"
+docker inspect "$(docker compose ps -q postgres)" --format '{{range .Mounts}}{{.Name}} -> {{.Destination}}{{println}}{{end}}'
+```
+
+It is safe to update when the first command prints `/var/lib/postgresql/18/docker` and the second lists your `..._postgres_data` volume at `/var/lib/postgresql`. In any other case stop: the data is somewhere the new mount does not look. If another volume is at `/var/lib/postgresql`, take the backup above, update, then restore the backup into the new empty database. If the data directory is from PostgreSQL 17 or older, the new container refuses to start and changes nothing; follow the PostgreSQL major upgrade steps first.
+
+Take a backup either way. Afterwards, check that the data is there:
+
+```bash
+docker compose ps postgres
+docker compose exec -T postgres psql -U traceiq -d traceiq -Atc "SELECT count(*) FROM projects"
+```
+
+To go back, restore the old line in `docker-compose.yml` and run `docker compose up -d postgres`. Compose carries the `/var/lib/postgresql` mount over from the container it replaces, so do not remove the container first.
+
 ### Automatic deploys
 
-`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, tags them `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it removes TraceIQ images no container uses and any build cache. The `migrate` service applies migrations before `api` starts, so a failed migration fails the job and leaves the previous API running. The job then waits for `/health`.
+`.github/workflows/deploy.yml` deploys `main` to the VPS after CI passes, and can also be run from the Actions tab. It first builds the images in Actions and pushes them to GHCR tagged with the commit SHA: `trace-iq-api` (the API with Playwright Chromium, used by `api` and `sandbox-api`), `trace-iq-api-slim` (the same build without a browser, used by `migrate`) and `trace-iq-mcp`. Then, after the `production` environment approval, over SSH it checks that at least 10 GB of disk is free, backs up PostgreSQL to `/opt/traceiq-backups` (keeping the 14 most recent), fast-forwards `/opt/traceiq` to the commit CI tested, pulls the three images, applies migrations with the new `migrate` image, tags the images `current` and runs `docker compose up -d --no-build --remove-orphans`. The VPS never builds, so a deploy needs neither its CPU nor build-cache disk space. After the API is healthy it migrates the sandbox database (`sandbox-migrate`, only a warning if it fails) and removes TraceIQ images no container uses and any build cache. Migrations run before any container is replaced, so a failed one fails the job with its output in the log and leaves the previous version running. Migrations that had already been applied in that run stay applied, so each one must also work with the previous version of the code. The job then waits for `/health`.
 
 Setup:
 
@@ -253,6 +274,25 @@ Setup:
 4. Optionally add required reviewers to the `production` environment to approve each deploy.
 
 Do not run `docker compose down -v`; the `-v` flag removes the PostgreSQL volume. The historical `migrate-to-vps.sh` script is a one-time Neon migration utility and must not be part of an ordinary deployment.
+
+### Disk space
+
+A full disk stops PostgreSQL and takes the API down with it. Two things keep it in check. Set both up once on the VPS, from `/opt/traceiq`.
+
+Container logs: Docker does not limit them, so logrotate does. It runs daily and keeps three compressed copies of each log, without restarting any container:
+
+```bash
+sudo install -o root -g root -m 644 scripts/docker-logs.logrotate /etc/logrotate.d/docker-containers
+sudo logrotate --debug /etc/logrotate.d/docker-containers
+```
+
+Old images and build cache: `scripts/vps-cleanup.sh` removes TraceIQ images no container uses and build cache, once they are over 7 days old. It leaves volumes, databases and backups alone (each deploy already trims backups to the 14 most recent). To run it every Sunday at 04:00, add this with `crontab -e` as the user that owns `/opt/traceiq`:
+
+```cron
+0 4 * * 0 /opt/traceiq/scripts/vps-cleanup.sh >> "$HOME/traceiq-cleanup.log" 2>&1
+```
+
+The log ends with a warning when the disk is still over 80% full. Nobody is notified of that, so also set a disk usage alert in your server monitoring.
 
 ## Local development
 
