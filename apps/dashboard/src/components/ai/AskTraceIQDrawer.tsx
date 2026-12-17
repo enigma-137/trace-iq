@@ -111,7 +111,7 @@ export function AskTraceIQDrawer() {
         {/* Header */}
         <header className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50/90 px-5 py-3.5 backdrop-blur dark:border-neutral-800/80 dark:bg-neutral-900/60">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-blue-200 text-blue-600 dark:border-blue-500/30 dark:bg-blue-600/20 dark:text-blue-400">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-blue-600 dark:border-blue-500/30 dark:bg-blue-600/20 dark:text-blue-400">
               <HugeiconsIcon icon={AiBrain02Icon} size={17} />
             </div>
             <div className="min-w-0">
@@ -122,7 +122,7 @@ export function AskTraceIQDrawer() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {/* Quota Badge */}
             {quota ? (
               <div className="hidden sm:flex items-center gap-1.5 rounded-md border border-neutral-200 bg-neutral-100/80 px-2.5 py-1 text-xs dark:border-neutral-800 dark:bg-neutral-900/80">
@@ -247,7 +247,8 @@ export function AskTraceIQDrawer() {
                     key={starter}
                     type="button"
                     onClick={() => void submitQuestion(starter)}
-                    className="group flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-left text-xs text-neutral-700 transition hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-800/80 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800/80 dark:hover:text-white"
+                    disabled={isInvestigating || Boolean(quota?.isExhausted)}
+                    className="group flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-left text-xs text-neutral-700 transition disabled:cursor-not-allowed disabled:opacity-50 hover:border-neutral-300 hover:bg-neutral-100 hover:text-neutral-900 dark:border-neutral-800/80 dark:bg-neutral-900/60 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:bg-neutral-800/80 dark:hover:text-white"
                   >
                     <span>{starter}</span>
                     <span className="text-neutral-400 transition group-hover:text-blue-600 dark:text-neutral-500 dark:group-hover:text-blue-400">→</span>
@@ -261,7 +262,7 @@ export function AskTraceIQDrawer() {
                 <div key={m.id || idx} className="space-y-3">
                   {m.role === 'user' ? (
                     <div className="flex justify-end">
-                      <div className="max-w-[88%] rounded-2xl rounded-br-md bg-neutral-200 px-4 py-3 text-sm leading-relaxed text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">
+                      <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-neutral-200 px-4 py-3 text-sm leading-relaxed text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100">
                         {m.content}
                       </div>
                     </div>

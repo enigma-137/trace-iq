@@ -1,6 +1,3 @@
-/* Hallmark · macrostructure: Conversational FAQ · tone: editorial · anchor hue: blue
- * Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4 · contrast: pass (40–41)
- */
 .conversationCanvas {
   --color-chat-dot: oklch(70% 0.02 250 / 0.38);
   background-image: radial-gradient(
