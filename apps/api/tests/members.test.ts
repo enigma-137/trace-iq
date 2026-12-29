@@ -4,10 +4,10 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
-  UnauthorizedException
+  RequestMethod
 } from '@nestjs/common';
 import { OrganizationsService, MemberRole } from '../src/modules/organizations/organizations.service';
-import { AuthService } from '../src/modules/auth/auth.service';
+import { MembersController } from '../src/modules/organizations/members.controller';
 import { mockDatabase, rows, type MockDb } from './helpers/mock-db';
 
 type SetupRow = {
@@ -268,48 +268,13 @@ describe('OrganizationsService.removeMember', () => {
   });
 });
 
-describe('AuthService.resolveUserByEmail', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-  });
+describe('MembersController', () => {
+  it('has no route that adds an account directly; people join by invite', () => {
+    const handlers = Object.getOwnPropertyNames(MembersController.prototype)
+      .map((name) => Reflect.getMetadata('method', (MembersController.prototype as never)[name]))
+      .filter((method) => method !== undefined);
 
-  it('resolves an email to a Supabase account via the Admin API', async () => {
-    process.env.SUPABASE_URL = 'https://project.supabase.co';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service_role';
-    const service = new AuthService(mockDatabase() as never);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({ users: [{ id: 'user_9', email: 'someone@example.com' }] })
-      })
-    );
-
-    const result = await service.resolveUserByEmail('someone@example.com');
-
-    expect(result).toEqual({ id: 'user_9', email: 'someone@example.com' });
-    expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/auth/v1/admin/users?email=someone%40example.com'),
-      expect.anything()
-    );
-  });
-
-  it('returns null when no Supabase account exists', async () => {
-    process.env.SUPABASE_URL = 'https://project.supabase.co';
-    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service_role';
-    const service = new AuthService(mockDatabase() as never);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ users: [] }) }));
-
-    await expect(service.resolveUserByEmail('ghost@example.com')).resolves.toBeNull();
-  });
-
-  it('throws when the service role key is missing', async () => {
-    process.env.SUPABASE_URL = 'https://project.supabase.co';
-    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const service = new AuthService(mockDatabase() as never);
-
-    await expect(service.resolveUserByEmail('a@b.co')).rejects.toThrow(UnauthorizedException);
+    expect(handlers.length).toBeGreaterThan(0);
+    expect(handlers).not.toContain(RequestMethod.POST);
   });
 });

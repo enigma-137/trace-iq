@@ -29,11 +29,6 @@ export interface CreateProjectRequest {
 
 export type MemberRole = 'owner' | 'admin' | 'member';
 
-export interface AddMemberRequestBody {
-  email?: string;
-  role?: MemberRole;
-}
-
 export interface AddMemberRequest {
   userId: string;
   email?: string;

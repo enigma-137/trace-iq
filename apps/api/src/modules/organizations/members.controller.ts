@@ -1,17 +1,13 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { isValidEmail } from '../emails/email.service';
 import { AuthService } from '../auth/auth.service';
-import {
-  AddMemberRequestBody,
-  OrganizationsService,
-  UpdateMemberRoleRequestBody
-} from './organizations.service';
+import { OrganizationsService, UpdateMemberRoleRequestBody } from './organizations.service';
 
 /**
  * Team membership management. Listing is open to any authenticated member of an
  * organization; every mutation requires an owner/admin session with completed
- * step-up (when the account has MFA enrolled).
+ * step-up (when the account has MFA enrolled). People join by accepting an invite
+ * (InvitesController); there is deliberately no route that adds an account directly.
  */
 @Controller('v1/organization/members')
 export class MembersController {
@@ -24,33 +20,6 @@ export class MembersController {
   async listMembers(@Headers('authorization') authorization?: string) {
     const user = await this.authService.getDashboardUser(authorization);
     return this.organizationsService.listMembers(user);
-  }
-
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @Post()
-  async addMember(
-    @Body() body: AddMemberRequestBody,
-    @Headers('authorization') authorization?: string
-  ) {
-    const user = await this.authService.getDashboardUser(authorization);
-    this.authService.requireSupabaseSession(user);
-    this.authService.requireStepUpIfEnrolled(user);
-
-    const email = body.email?.trim().toLowerCase() ?? '';
-    if (!email || !isValidEmail(email)) {
-      throw new BadRequestException('A valid email is required.');
-    }
-
-    const resolved = await this.authService.resolveUserByEmail(email);
-    if (!resolved) {
-      throw new BadRequestException('No TraceIQ account was found for that email.');
-    }
-
-    return this.organizationsService.addMember(user, {
-      userId: resolved.id,
-      email: resolved.email,
-      role: body.role
-    });
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

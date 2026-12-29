@@ -45,6 +45,27 @@ TRACEIQ_DEPLOYMENT_MODE=self_hosted
 plan enforcement and requires complete Bachs billing configuration. Community
 installations do not need Bachs credentials and do not call Bachs.
 
+### Secret encryption key
+
+`TRACEIQ_SECRET_ENCRYPTION_KEY` encrypts synthetic monitor secrets and integration
+tokens. It is required in production: Compose and the API both refuse to start without
+it. For a new installation, generate one and keep a copy somewhere safe:
+
+```bash
+openssl rand -hex 32
+```
+
+Earlier versions started without it and used the first of these that was set:
+`TRACEIQ_WRITE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or a default published in this
+repository. If your installation ran that way, a new key cannot read the existing
+values. After setting it, save each synthetic monitor secret again and reconnect Linear.
+If the published default was in use, also replace those credentials where they were
+issued. The check only looks at whether a private key is set, not whether it matches
+the stored data, so do this in the same maintenance window.
+
+The private installation above (`compose.local.yml`) uses a public development value,
+which is accepted only with `AUTH_MODE=local`.
+
 ### Session Replay storage
 
 Choose replay object storage independently from the deployment mode:

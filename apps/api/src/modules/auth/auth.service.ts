@@ -225,49 +225,6 @@ export class AuthService {
   }
 
   /**
-   * Resolves a user's Supabase Auth account from their email via the Admin API.
-   * Uses the service-role key (server-side only) so team members can be added by
-   * email without exposing admin credentials to the dashboard client.
-   *
-   * Returns `null` when no account exists for the email. Throws when the
-   * service-role key is not configured or the Admin API is unreachable.
-   */
-  async resolveUserByEmail(email: string): Promise<{ id: string; email: string } | null> {
-    if (this.isLocalAuthMode()) {
-      throw new ForbiddenException('Team invitations require an external authentication provider.');
-    }
-
-    const supabaseUrl = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!supabaseUrl || !serviceRoleKey) {
-      throw new UnauthorizedException(
-        'SUPABASE_SERVICE_ROLE_KEY is not configured. Add it to invite team members by email.'
-      );
-    }
-
-    const response = await fetch(`${supabaseUrl}/auth/v1/admin/users?email=${encodeURIComponent(email)}`, {
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`
-      }
-    });
-
-    if (!response.ok) {
-      throw new UnauthorizedException('Failed to look up the team member.');
-    }
-
-    const data = (await response.json()) as { users?: Array<{ id?: string; email?: string }> };
-    const user = data.users?.[0];
-
-    if (!user?.id) {
-      return null;
-    }
-
-    return { id: user.id, email: user.email ?? email };
-  }
-
-  /**
    * Requires the user to hold one of the given roles in their primary
    * organization. Roles come from `organization_members`. PATs are always
    * rejected — role is a session concept and PAT access is enforced separately

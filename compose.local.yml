@@ -50,6 +50,8 @@ services:
       AUTH_MODE: local
       LOCAL_AUTH_ALLOW_NETWORK: "true"
       LOCAL_PROJECT_WRITE_KEY: trq_local_development_only
+      # Public development value, only accepted with AUTH_MODE=local. Set your own to protect stored secrets.
+      TRACEIQ_SECRET_ENCRYPTION_KEY: ${TRACEIQ_SECRET_ENCRYPTION_KEY:-traceiq-default-dev-synthetic-secret-key-salt-32b}
       DATABASE_URL: postgresql://traceiq:traceiq-local@postgres:5432/traceiq
       DATABASE_SSL: "false"
       REDIS_URL: redis://redis:6379
