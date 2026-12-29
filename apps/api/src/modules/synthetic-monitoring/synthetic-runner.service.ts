@@ -9,6 +9,7 @@ import {
   SyntheticStepResult
 } from '@traceiq/types';
 import { SyntheticSsrfValidator } from './synthetic-ssrf-validator';
+import { SyntheticEgressProxy } from './synthetic-egress-proxy';
 import { SyntheticCryptoService } from './synthetic-crypto.service';
 import { SyntheticArtifactService } from './synthetic-artifact.service';
 
@@ -115,6 +116,7 @@ export class SyntheticRunnerService {
     let browserInstance: any = null;
     let context: any = null;
     let page: any = null;
+    let egress: SyntheticEgressProxy | null = null;
 
     try {
       let pw: any;
@@ -131,13 +133,23 @@ export class SyntheticRunnerService {
           ? pw.webkit
           : pw.chromium;
 
+      // All browser traffic goes through this proxy, which checks every connection.
+      egress = await SyntheticEgressProxy.start({ allowLocal: options.allowLocal });
+
       browserInstance = await launcher.launch({
         headless: true,
+        proxy: {
+          server: egress.url,
+          // Chromium otherwise connects to loopback and link-local addresses directly.
+          ...(launcher === pw.chromium ? { bypass: '<-loopback>' } : {})
+        },
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
           '--disable-dev-shm-usage',
           '--disable-gpu',
+          // WebRTC would otherwise send UDP around the proxy.
+          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
           '--disable-background-networking',
           '--disable-default-apps',
           '--disable-extensions',
@@ -159,11 +171,11 @@ export class SyntheticRunnerService {
       page.setDefaultTimeout(runTimeout);
       page.setDefaultNavigationTimeout(runTimeout);
 
-      // 3. Playwright Route Interception for runtime SSRF & Redirect Protection
+      // 3. Early, clearly reported block for requests the page makes directly. Redirects and
+      // WebSockets never reach this handler; the egress proxy covers those.
       await page.route('**', async (route: any, request: any) => {
         const reqUrl = request.url();
         try {
-          // Validate every outgoing request, redirect, and subresource
           await SyntheticSsrfValidator.validateUrlAsync(reqUrl, { allowLocal: options.allowLocal });
           await route.continue();
         } catch (ssrfErr: any) {
@@ -232,6 +244,7 @@ export class SyntheticRunnerService {
       for (let idx = 0; idx < options.steps.length; idx++) {
         const rawStep = options.steps[idx];
         const stepStartTime = Date.now();
+        const blockedBefore = egress.blocked.length;
         const stepTimeout = Math.min(rawStep.timeoutMs || runTimeout, 60000);
 
         // Interpolate secrets into step fields
@@ -343,7 +356,11 @@ export class SyntheticRunnerService {
             durationMs: Date.now() - stepStartTime
           });
         } catch (stepErr: any) {
-          const rawErrMsg = stepErr.message || String(stepErr);
+          let rawErrMsg = stepErr.message || String(stepErr);
+          const blockedReason = egress.blocked[blockedBefore];
+          if (step.type === 'navigate' && blockedReason) {
+            rawErrMsg = `${blockedReason} (${rawErrMsg})`;
+          }
           const redactedErrMsg = this.crypto.redact(rawErrMsg, secretValues);
 
           stepResults.push({
@@ -427,6 +444,9 @@ export class SyntheticRunnerService {
       }
       if (browserInstance) {
         try { await browserInstance.close(); } catch { /* already closed */ }
+      }
+      if (egress) {
+        try { await egress.close(); } catch { /* already closed */ }
       }
 
       this.activeExecutions = Math.max(0, this.activeExecutions - 1);

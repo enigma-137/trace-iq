@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { json, raw, urlencoded } from 'express';
 import { AppModule } from './app.module';
+import { resolveSecretEncryptionKey } from './config/secret-key';
 import { activeProjectMiddleware } from './common/active-project';
 import { MAX_SOURCE_MAP_BYTES } from './modules/sourcemaps/sourcemaps.service';
 
@@ -50,6 +51,9 @@ function isIngestPath(pathname: string): boolean {
 }
 
 async function bootstrap() {
+  // Fail before connecting to anything if stored secrets would have no private key.
+  resolveSecretEncryptionKey();
+
   const authMode = (process.env.AUTH_MODE ?? 'supabase').trim().toLowerCase();
   const host = process.env.API_HOST ?? (authMode === 'local' ? '127.0.0.1' : '0.0.0.0');
   const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1']);

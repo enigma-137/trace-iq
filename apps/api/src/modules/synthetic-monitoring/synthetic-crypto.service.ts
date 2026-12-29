@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { resolveSecretEncryptionKey } from '../../config/secret-key';
 
 @Injectable()
 export class SyntheticCryptoService {
@@ -8,13 +9,7 @@ export class SyntheticCryptoService {
 
   constructor() {
     // Derive a fixed 32-byte (256-bit) encryption key
-    const rawSecret =
-      process.env.TRACEIQ_SECRET_ENCRYPTION_KEY ||
-      process.env.TRACEIQ_WRITE_KEY ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      'traceiq-default-dev-synthetic-secret-key-salt-32b';
-
-    this.masterKey = createHash('sha256').update(rawSecret).digest();
+    this.masterKey = createHash('sha256').update(resolveSecretEncryptionKey()).digest();
   }
 
   encrypt(plaintext: string): { encryptedValue: string; iv: string; tag: string } {

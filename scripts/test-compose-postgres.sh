@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export POSTGRES_PASSWORD=compose-test
+export TRACEIQ_SECRET_ENCRYPTION_KEY=compose-test # required by the api service, which is not started here
 project="traceiq-pgtest-$$"
 old_file="$(mktemp)"
 trap 'compose docker-compose.yml down -v --remove-orphans > /dev/null 2>&1 || true; rm -f "$old_file"' EXIT
