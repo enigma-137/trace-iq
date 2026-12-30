@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 describe('landing alerts section', () => {
-  it('sits between the signal path and Ask TraceIQ', () => {
+  it('sits between the problem section and Ask TraceIQ', () => {
     const page = read('../src/app/page.tsx');
-    const signal = page.indexOf('<LandingSignalPath />');
+    const problem = page.indexOf('<LandingProblem />');
     const alerts = page.indexOf('<LandingAlertsSection />');
     const ask = page.indexOf('<LandingAiSection />');
-    expect(signal).toBeGreaterThan(-1);
-    expect(alerts).toBeGreaterThan(signal);
+    expect(problem).toBeGreaterThan(-1);
+    expect(alerts).toBeGreaterThan(problem);
     expect(ask).toBeGreaterThan(alerts);
   });
 

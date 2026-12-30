@@ -1,11 +1,12 @@
 "use client";
 
 import { LandingAiSection } from "@/components/landing/LandingAiSection";
+import { LandingBeforeAfter } from "@/components/landing/LandingBeforeAfter";
 import { LandingAlertsSection } from "@/components/landing/LandingAlertsSection";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { LandingIntegrations } from "@/components/landing/LandingIntegrations";
 import { LandingProductOverview } from "@/components/landing/LandingProductOverview";
-import { LandingSignalPath } from "@/components/landing/LandingSignalPath";
+import { LandingProblem } from "@/components/landing/LandingProblem";
 import { LandingSiteChrome } from "@/components/landing/LandingSiteChrome";
 import styles from "./landing-light.module.css";
 
@@ -28,8 +29,9 @@ export default function Page() {
   return (
     <LandingSiteChrome>
       <LandingHero />
+      <LandingBeforeAfter />
       <LandingProductOverview />
-      <LandingSignalPath />
+      <LandingProblem />
       <LandingAlertsSection />
       <LandingAiSection />
       <LandingIntegrations />

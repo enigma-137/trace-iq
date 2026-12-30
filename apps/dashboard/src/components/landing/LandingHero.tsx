@@ -1,8 +1,8 @@
-import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import styles from "@/app/landing-light.module.css";
-
+import { LandingHeroField } from "./LandingHeroField";
+import { LandingInstallCommand } from "./LandingInstallCommand";
 
 export function LandingHero() {
   return (
@@ -30,30 +30,13 @@ export function LandingHero() {
             Live demo
           </Link>
         </div>
+        <LandingInstallCommand />
         <p className={styles.heroNote}>
           Free up to 50,000 events a month, or self-host with no limits.
         </p>
       </div>
 
-      <div className={styles.heroVisual}>
-        <Image
-          src="/landing/traceiq-signal-field.webp"
-          alt=""
-          fill
-          priority
-          sizes="(max-width: 1280px) 100vw, 1280px"
-          unoptimized
-          className={styles.heroImage}
-        />
-        <div className={styles.signalLabels} aria-hidden="true">
-          <span>Event</span>
-          <span>Error</span>
-          <span>Insight</span>
-        </div>
-        <span className={styles.heroIndex} aria-hidden="true">
-          01 / From noise to knowledge
-        </span>
-      </div>
+      <LandingHeroField />
     </section>
   );
 }
