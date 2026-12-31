@@ -1,0 +1,85 @@
+import { BlogPostLayout } from '@/components/BlogPostLayout'
+import { getBlogMetadata } from '@/lib/blog'
+
+export const post = {
+  title: 'TraceIQ in 2026: From One App’s Activity Tracker to a Platform',
+  description: 'How TraceIQ grew from a tool for tracking activity in Nuwell into an open-source analytics and observability platform: the year in numbers, what shipped, and thank you.',
+  lede: 'In June, TraceIQ was a way to see what people were doing in one app. Six months later, other teams run on it too. Here is how the year went, and a thank you to everyone who was part of it.',
+  date: '2026-12-31',
+  readTime: '4 min read',
+  tag: 'Company'
+}
+
+export const metadata = getBlogMetadata(post, 'traceiq-2026-year-in-review')
+
+<BlogPostLayout {...post}>
+
+## It started with Nuwell
+
+TraceIQ began as a platform for tracking activity in Nuwell, our nutrition app. We wanted to answer ordinary questions: who is using it, what are they doing, and where do they get stuck?
+
+The first commit landed on June 24, 2026. The message was one word: "genesis".
+
+Answering those questions kept raising new ones. Once we could see that someone had stopped halfway, we wanted to know whether an error had stopped them. Once we could see the error, we wanted the request behind it, and then the session around it. Each answer was in a different tool, so we kept building until they were in one place.
+
+By then it was clear that Nuwell was not the only app with these questions.
+
+---
+
+## The year in numbers
+
+As of December 31, 2026:
+
+- **935,000+** events received
+- **11** workspaces that sent us events
+- **13** projects behind those events
+- **2,600+** user profiles across those projects
+- **10** official SDKs, from JavaScript and Flutter to Go and Rust
+- **80** tools in the TraceIQ MCP server
+- **181** pull requests merged
+
+These are totals for the whole platform. They include our own apps, which still send most of the events: we rely on TraceIQ every day too.
+
+---
+
+## What we built
+
+**Summer: the foundations.** Event tracking came first, then funnels, feature flags and the first SDKs. In August we made TraceIQ something you can [run entirely yourself](/blog/why-we-migrated-traceiq-to-self-hosting), with no outside account needed.
+
+**September and October: seeing the whole story.** Session replay let you watch what happened instead of guessing. [Ask TraceIQ](/blog/meet-ask-traceiq) let you put a question in plain words and get an answer from your own data. Experiments, surveys and synthetic monitors followed, and tracing now [follows one click from the browser to the database](/blog/following-one-click-from-browser-to-database).
+
+**November: meeting you where you work.** Alerts and daily briefs arrived in Slack and Telegram. Errors connected to Linear and GitHub. The MCP server went remote, so Claude, ChatGPT and Codex can work with your data after a sign-in. We also added public status pages, and an import from PostHog so that switching doesn't mean starting from zero.
+
+**December: from answers to actions.** Ask TraceIQ learned to do the work as well as explain it: create a flag, build a dashboard, set up a funnel. It asks you to confirm before changing who sees a feature. Passive API security checks came next, and we closed the year with alerts and briefs in Discord.
+
+The [changelog](/changelog) has more of the details.
+
+---
+
+## What we learned
+
+**Accuracy comes before features.** This autumn we found that background traffic was making idle people look active. We fixed what counts as activity, so "active" now means someone actually did something. A smaller number you can trust is worth more than a bigger one you can't.
+
+**Feedback makes TraceIQ better.** Hearing that something is confusing, missing or broken is how we find what to fix next. Please keep telling us.
+
+---
+
+## Thank you
+
+To every team that put TraceIQ in their product: thank you. You trusted a young platform with something important, and you were patient while we fixed the rough edges.
+
+To everyone who contributed code, reported a bug or suggested an idea: TraceIQ is open source, and it is better because of you.
+
+And to Nuwell, the first app we ever tracked: thank you for asking the questions that started all this.
+
+---
+
+## On to 2027
+
+The aim for next year is the same as it was in June: help you understand what is happening in your product, and make it quick to act on. We want to bring TraceIQ to more of the places you already work, make setup simpler, and keep earning your trust in the numbers.
+
+If there is something you want from TraceIQ in 2027, [tell us on GitHub](https://github.com/enigma-137/trace-iq/issues).
+
+Happy New Year from all of us at TraceIQ.
+
+</BlogPostLayout>
