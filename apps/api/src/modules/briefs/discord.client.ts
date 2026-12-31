@@ -20,6 +20,11 @@ const OAUTH_AUTHORIZE = 'https://discord.com/oauth2/authorize';
 const OAUTH_TOKEN = 'https://discord.com/api/oauth2/token';
 const TIMEOUT_MS = 10_000;
 const DEFAULT_REDIRECT = 'https://api.traceiq.run/v1/integrations/discord/callback';
+/**
+ * Shown beside every message. A webhook has its own avatar and does not use the app's icon,
+ * so without this Discord shows its default one.
+ */
+const AVATAR_URL = 'https://traceiq.run/brand/logo-white.png';
 /** Message flag: don't unfurl links into preview cards. */
 const SUPPRESS_EMBEDS = 1 << 2;
 
@@ -112,7 +117,12 @@ export class DiscordClient {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         // An empty `parse` list means nothing in the text can ping @everyone, a role or a person.
-        body: JSON.stringify({ content: text.slice(0, DISCORD_MAX_LENGTH), allowed_mentions: { parse: [] }, flags: SUPPRESS_EMBEDS }),
+        body: JSON.stringify({
+          content: text.slice(0, DISCORD_MAX_LENGTH),
+          avatar_url: AVATAR_URL,
+          allowed_mentions: { parse: [] },
+          flags: SUPPRESS_EMBEDS
+        }),
         signal: AbortSignal.timeout(TIMEOUT_MS)
       });
       if (response.ok) return { ok: true, status: response.status, permanent: false };

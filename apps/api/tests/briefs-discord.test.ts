@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BriefsService } from '../src/modules/briefs/briefs.service';
 import { DISCORD_MAX_LENGTH, buildDiscordAlertMessage, buildDiscordBriefMessage, escapeDiscord } from '../src/modules/briefs/briefs.util';
@@ -135,7 +137,16 @@ describe('DiscordClient', () => {
   it('never lets a message ping anyone, whatever the text says', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 204 });
     expect(await client.sendMessage(webhookUrl, '@everyone hi')).toEqual({ ok: true, status: 204, permanent: false });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ content: '@everyone hi', allowed_mentions: { parse: [] }, flags: 4 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      content: '@everyone hi',
+      avatar_url: 'https://traceiq.run/brand/logo-white.png',
+      allowed_mentions: { parse: [] },
+      flags: 4
+    });
+  });
+
+  it('uses a logo that the dashboard really serves', () => {
+    expect(existsSync(join(__dirname, '../../dashboard/public/brand/logo-white.png'))).toBe(true);
   });
 
   it('treats a deleted webhook as permanent and rate limits as temporary', async () => {
