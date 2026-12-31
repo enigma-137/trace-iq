@@ -7,6 +7,7 @@ import { productTools } from './product-tools.js';
 import { accountTools } from './account-tools.js';
 import { dataTools } from './data-tools.js';
 import { securityTools } from './security-tools.js';
+import { chatTools, pausedChannelNames } from './chat-tools.js';
 
 const FLAG_OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'not_contains', 'exists', 'not_exists', 'in'];
 
@@ -934,7 +935,7 @@ export const tools: Tool[] = [
       'Create a metric alert (e.g. "notify when signups drops by 20%"), or with kind "security" an alert on new API security ' +
       'findings at minSeverity or higher (the token also needs security:read). Needs at least one destination: emailRecipients, ' +
       'webhookUrl, notificationGroupIds or chatChannelIds. list_alerts returns the project’s notificationGroups and chatChannels ' +
-      'with their ids. Use only destinations the user asked for; alerts send data out of TraceIQ, so the user is asked to confirm them.',
+      'with their ids; a paused channel (enabled: false) gets no alerts. Use only destinations the user asked for; alerts send data out of TraceIQ, so the user is asked to confirm them.',
     requiredScopes: ['alerts:write'],
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     schema: {
@@ -991,7 +992,15 @@ export const tools: Tool[] = [
         if (args.windowHours !== undefined) body.windowHours = args.windowHours;
       }
       if (args.projectId !== undefined) body.projectId = args.projectId;
-      return request('POST', '/v1/dashboard/alerts', { body });
+      const created = (await request('POST', '/v1/dashboard/alerts', { body })) as JsonObject;
+      const paused = await pausedChannelNames((body.chatChannelIds as string[] | undefined) ?? [], args.projectId);
+      if (paused.length === 0) return created;
+      return {
+        ...created,
+        warning:
+          `The alert was created, but these channels are paused and will not get it: ${paused.join(', ')}. ` +
+          'Tell the user. update_chat_channel turns a channel on, which also resumes its brief.'
+      };
     }
   },
 
@@ -1122,6 +1131,7 @@ export const tools: Tool[] = [
   },
   ...incidentTools,
   ...securityTools,
+  ...chatTools,
   ...productTools,
   ...dataTools,
   ...accountTools

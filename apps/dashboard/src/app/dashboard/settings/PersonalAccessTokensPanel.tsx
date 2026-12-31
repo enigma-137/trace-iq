@@ -113,6 +113,7 @@ const MCP_READ_SCOPES = [
 ];
 
 const MCP_WRITE_SCOPES = [
+  'analytics:write',
   'funnels:write',
   'errors:write',
   'security:write',

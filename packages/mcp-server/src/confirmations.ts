@@ -1,4 +1,5 @@
 import { alertDestinations, alertProblem, isSecurityAlert, minSeverity } from './alert-destinations.js';
+import { CHAT_SERVICES, channelChanges } from './chat-tools.js';
 import { JsonObject } from './types.js';
 
 /**
@@ -35,6 +36,17 @@ const CONFIRMATIONS: Record<string, (args: JsonObject) => string | null> = {
       : `Create alert ${name(args, 'name')} on event ${name(args, 'eventName')} and ${to} Each time it fires, the event name and its current value go there.`;
   },
   delete_alert: (args) => `Delete alert ${name(args, 'alertId')}? It stops notifying anyone.`,
+  connect_chat_channel: (args) =>
+    `Create a link to connect ${CHAT_SERVICES[String(args.service)] ?? 'a chat'} to ${
+      typeof args.projectId === 'string' ? `project "${args.projectId}"` : 'your default project'
+    }? Once someone approves it, that chat gets the project's regular brief, with its traffic and any revenue you track.`,
+  update_chat_channel: (args) => {
+    const { enabled } = channelChanges(args);
+    if (enabled === true) return `Turn on chat channel ${name(args, 'channelId')}? It starts getting the project's brief and any alerts sent to it.`;
+    if (enabled === false) return `Pause chat channel ${name(args, 'channelId')}? It stops getting the brief and every alert sent to it.`;
+    return null;
+  },
+  send_brief_now: (args) => `Post the project's brief to chat channel ${name(args, 'channelId')} now? Everyone in that chat sees it.`,
   delete_cohort: (args) => `Delete cohort ${name(args, 'cohortId')}? Insights and flags that use it lose it.`,
   toggle_feature_flag: (args) =>
     `${args.enabled ? 'Turn on' : 'Turn off'} feature flag ${name(args, 'flagId')}? This changes what users see right away.`,

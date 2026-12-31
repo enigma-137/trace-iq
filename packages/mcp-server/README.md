@@ -140,6 +140,7 @@ Examples:
 | `errors:read` | Error monitoring |
 | `alerts:read` | View alerts |
 | `alerts:write` | Manage alerts |
+| `analytics:write` | Connect, pause and reschedule chat channels, and send briefs |
 | `flags:read` | View feature flags |
 | `flags:write` | Toggle feature flags |
 | `errors:write` | Resolve, ignore or reopen error issues |
@@ -272,6 +273,19 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
   (default high) instead of watching an event; the token also needs `security:read`.
 - `set_alert_enabled`
 - `delete_alert`
+
+---
+
+## Chat channels
+
+The Telegram chats, and Slack and Discord channels, that alerts and the daily brief go to.
+
+- `list_chat_channels`: what is connected, whether it is on, and when its brief is sent
+- `connect_chat_channel`: a one-time link for you to open and approve; it expires in 15 minutes
+- `update_chat_channel`: pause, resume or reschedule a channel. A paused channel gets no brief and no alerts
+- `send_brief_now`
+
+To disconnect a channel, use Alerts → Daily brief in the dashboard.
 
 ---
 
@@ -412,7 +426,7 @@ Mutating tools require explicit write scopes.
 Destructive operations are annotated so MCP clients can distinguish them from read-only tools.
 
 In clients that support elicitation, the server also asks you to confirm before it deletes a funnel,
-alert or cohort, creates an alert that sends data to the destination you gave, toggles a feature flag, or
+alert or cohort, creates an alert that sends data to the destination you gave, connects, pauses or resumes a chat channel, sends a brief, toggles a feature flag, or
 changes an experiment's or survey's status. If you decline,
 nothing is changed.
 

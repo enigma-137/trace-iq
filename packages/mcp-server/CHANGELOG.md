@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0
+
+- Chat channels from your assistant:
+  - `connect_chat_channel` returns a one-time link to connect Telegram, Slack or Discord. You approve it in your
+    browser; the assistant can't connect a channel by itself. Needs `analytics:write`.
+  - `list_chat_channels` shows what is connected, whether it is on, and when its brief is sent. Needs `analytics:read`.
+  - `update_chat_channel` pauses, resumes or reschedules a channel, and `send_brief_now` posts a brief right away.
+    Both need `analytics:write`.
+- Connecting a channel, turning one on or off, and sending a brief ask you to confirm in clients that support it.
+- `create_alert` warns when a chosen channel is paused, because a paused channel gets no alerts.
+- The hosted server can now be granted `analytics:write` (when you allow changes), which also covers goals and revenue
+  settings in the API. Apps connected before this release need to reconnect to use the new tools that change things.
+
 ## 0.13.0
 
 - `create_alert` can now say where the alert goes: `emailRecipients`, `webhookUrl`, `notificationGroupIds` and
