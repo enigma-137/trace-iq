@@ -4,7 +4,8 @@ import { useState, useEffect, FormEvent } from 'react';
 import { Select, Combobox, Checkbox } from '@traceiq/ui';
 import { SegmentFilters, FilterCondition, cleanFilters } from '@/components/SegmentFilters';
 import { DashboardDialog } from '../DashboardDialog';
-import { SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { ChatLogo } from '@/components/BrandLogos';
+import { CHAT_SERVICE_NAMES, type ChatKind } from '@/lib/chat-services';
 import { ALERT_SEVERITIES, securityAlertSentence, type AlertKind } from '@/lib/alert-helpers';
 
 export interface AlertFormData {
@@ -22,14 +23,14 @@ export interface AlertFormData {
   webhookUrl?: string;
   emailRecipients: string[];
   notificationGroupIds: string[];
-  /** Telegram chats and Slack channels connected for the daily brief. */
+  /** Telegram chats, Slack and Discord channels connected for the daily brief. */
   chatChannelIds: string[];
 }
 
-/** A Telegram chat or Slack channel the project connected under Alerts → Daily brief. */
+/** A Telegram chat, or Slack or Discord channel, the project connected under Alerts → Daily brief. */
 export interface ChatChannelOption {
   id: string;
-  kind: 'telegram' | 'slack';
+  kind: ChatKind;
   name: string;
   enabled: boolean;
 }
@@ -159,7 +160,7 @@ export function CreateAlertModal({
 
     const webhook = webhookUrl.trim();
     if (!webhook && emailRecipients.length === 0 && selectedGroupIds.length === 0 && selectedChatIds.length === 0) {
-      return setValidationError('Please specify at least one notification destination (email, webhook, group, or a connected Telegram or Slack channel).');
+      return setValidationError('Please specify at least one notification destination (email, webhook, group, or a connected Telegram, Slack or Discord channel).');
     }
 
     const destinations = {
@@ -476,7 +477,7 @@ export function CreateAlertModal({
 
           <div className="space-y-1.5 pt-1">
             <span className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400">
-              Telegram and Slack
+              Telegram, Slack and Discord
             </span>
             {chatChannels.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -489,9 +490,9 @@ export function CreateAlertModal({
                     <Checkbox
                       checked={selectedChatIds.includes(channel.id)}
                       onCheckedChange={() => toggleChat(channel.id)}
-                      aria-label={`${channel.kind === 'slack' ? 'Slack' : 'Telegram'} ${channel.name}`}
+                      aria-label={`${CHAT_SERVICE_NAMES[channel.kind]} ${channel.name}`}
                     />
-                    {channel.kind === 'slack' ? <SlackLogo size={14} /> : <TelegramLogo size={14} />}
+                    <ChatLogo kind={channel.kind} size={14} />
                     <span>{channel.name}</span>
                     {channel.enabled ? null : <span className="text-neutral-400 dark:text-slate-500">(paused)</span>}
                   </label>
@@ -501,7 +502,7 @@ export function CreateAlertModal({
               <p className="text-xs text-neutral-500 dark:text-slate-400">
                 No chats connected yet.{' '}
                 <a className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400" href="/dashboard/alerts?tab=brief">
-                  Connect Telegram or Slack
+                  Connect Telegram, Slack or Discord
                 </a>{' '}
                 under Daily brief, then pick it here.
               </p>

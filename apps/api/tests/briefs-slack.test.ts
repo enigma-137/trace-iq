@@ -167,7 +167,7 @@ describe('BriefsService with Slack', () => {
     const db = mockDatabase(onQuery);
     return {
       db,
-      service: new BriefsService(db as never, projects as never, insights as never, { ...telegram, ...telegramOverride } as never, slack as never, entitlements as never)
+      service: new BriefsService(db as never, projects as never, insights as never, { ...telegram, ...telegramOverride } as never, slack as never, { isConfigured: false } as never, entitlements as never)
     };
   }
 

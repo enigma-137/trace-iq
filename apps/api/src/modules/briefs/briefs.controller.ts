@@ -55,6 +55,23 @@ export class BriefsController {
     return { url: await this.briefs.finishSlackInstall({ code, state, error }), statusCode: 302 };
   }
 
+  @Post('dashboard/briefs/discord/link')
+  async discordLink(
+    @Body() body: { projectId?: string; timezone?: unknown; returnTo?: unknown },
+    @Headers('authorization') authorization?: string
+  ) {
+    const user = await this.authService.getDashboardUser(authorization);
+    this.authService.requireScope(user, 'analytics:write');
+    return this.briefs.createDiscordLink(user, body?.projectId, body?.timezone, body?.returnTo);
+  }
+
+  /** Discord sends the browser here after the person picks a channel; we send it on to the dashboard. */
+  @Get('integrations/discord/callback')
+  @Redirect()
+  async discordCallback(@Query('code') code?: string, @Query('state') state?: string, @Query('error') error?: string) {
+    return { url: await this.briefs.finishDiscordInstall({ code, state, error }), statusCode: 302 };
+  }
+
   @Get('dashboard/briefs/telegram')
   async telegram(@Headers('authorization') authorization?: string, @Query('projectId') projectId?: string) {
     const user = await this.authService.getDashboardUser(authorization);

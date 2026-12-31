@@ -115,7 +115,7 @@ describe('alertDestinations', () => {
     const list = alertDestinations(alert({ chatChannelIds: ['brc_s', 'brc_gone'], notificationGroupIds: ['grp_gone'] }), groups, channels);
     expect(list[0]).toMatchObject({ kind: 'slack', label: 'Slack · #all-traceiq (TraceIQ)' });
     expect(list[0].note).toContain('Paused in Daily brief');
-    expect(list[1]).toMatchObject({ label: 'Disconnected chat' });
+    expect(list[1]).toMatchObject({ kind: 'chat', label: 'Disconnected chat' });
     expect(list[1].note).toContain('disconnected');
     expect(list[2]).toMatchObject({ kind: 'group', label: 'Deleted group' });
   });

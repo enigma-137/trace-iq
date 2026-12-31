@@ -571,7 +571,7 @@ export const tools: Tool[] = [
     title: 'List alerts',
     description:
       'List the configured alerts and the most recent times they fired. Also returns the project’s notificationGroups and ' +
-      'chatChannels (connected Telegram chats and Slack channels), whose ids create_alert takes as destinations.',
+      'chatChannels (connected Telegram chats, Slack and Discord channels), whose ids create_alert takes as destinations.',
     requiredScopes: ['alerts:read'],
     annotations: { readOnlyHint: true },
     schema: {
@@ -968,7 +968,7 @@ export const tools: Tool[] = [
         chatChannelIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Ids of connected Telegram chats or Slack channels to post to, from chatChannels in list_alerts.'
+          description: 'Ids of connected Telegram chats, or Slack or Discord channels, to post to, from chatChannels in list_alerts.'
         },
         projectId: { type: 'string', description: 'Optional project id.' }
       },

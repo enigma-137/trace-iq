@@ -1,5 +1,8 @@
-// Official logos for the services TraceIQ sends the daily brief to. Shown only to say
-// which service a connection belongs to, as Slack and Telegram's brand guidelines allow.
+import { siDiscord } from 'simple-icons';
+import type { ChatKind } from '@/lib/chat-services';
+
+// Official logos for the services TraceIQ sends the daily brief and alerts to. Shown only to
+// say which service a connection belongs to, as each service's brand guidelines allow.
 
 interface LogoProps {
   size?: number;
@@ -15,6 +18,20 @@ export function SlackLogo({ size = 20, className }: LogoProps) {
       <path d="M80.1 99.8c7.3 0 13.2 5.9 13.2 13.2 0 7.3-5.9 13.2-13.2 13.2-7.3 0-13.2-5.9-13.2-13.2V99.8h13.2zm0-6.6c-7.3 0-13.2-5.9-13.2-13.2 0-7.3 5.9-13.2 13.2-13.2h33.1c7.3 0 13.2 5.9 13.2 13.2 0 7.3-5.9 13.2-13.2 13.2H80.1z" fill="#ECB22E" />
     </svg>
   );
+}
+
+export function DiscordLogo({ size = 20, className }: LogoProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+      <path d={siDiscord.path} fill={`#${siDiscord.hex}`} />
+    </svg>
+  );
+}
+
+/** The logo of a connected chat's service. */
+export function ChatLogo({ kind, ...props }: LogoProps & { kind: ChatKind }) {
+  if (kind === 'discord') return <DiscordLogo {...props} />;
+  return kind === 'slack' ? <SlackLogo {...props} /> : <TelegramLogo {...props} />;
 }
 
 export function TelegramLogo({ size = 20, className }: LogoProps) {

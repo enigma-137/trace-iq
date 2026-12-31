@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { readApiError } from '@/lib/api-error';
 import { toast } from '@/lib/toast';
-import { SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { ChatLogo, TelegramLogo } from '@/components/BrandLogos';
+import { CHAT_SERVICE_NAMES, type ChatKind } from '@/lib/chat-services';
 import { SettingsCard, SettingsRow, StatusPill, Switch, dangerButton, inputClass, primaryButton, secondaryButton } from '../settings/SettingsUI';
 
 /**
- * The daily brief's Slack and Telegram chats, shared by the Alerts page (Daily brief tab)
+ * The daily brief's Telegram, Slack and Discord chats, shared by the Alerts page (Daily brief tab)
  * and Settings → Integrations, so both connect, edit and disconnect the same way.
  */
 
@@ -16,13 +17,14 @@ const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 15 * 60 * 1000;
 
-export type BriefKind = 'telegram' | 'slack';
-/** Where Slack sends the person back to after they pick a channel. */
-export type SlackReturnPage = 'alerts' | 'integrations';
+/** Services connected by picking a channel on their own site, which then sends the person back. */
+type InstallKind = Exclude<ChatKind, 'telegram'>;
+/** Where Slack or Discord sends the person back to after they pick a channel. */
+export type InstallReturnPage = 'alerts' | 'integrations';
 
 export interface BriefChannel {
   id: string;
-  kind: BriefKind;
+  kind: ChatKind;
   chatName: string | null;
   enabled: boolean;
   sendHour: number;
@@ -35,6 +37,8 @@ export interface BriefOverview {
   project: { id: string; name: string };
   telegram: { configured: boolean; botUsername: string | null };
   slack: { configured: boolean };
+  /** Absent from an older API. */
+  discord?: { configured: boolean };
   /** Weekly on the Free plan (Mondays, last 7 days), daily on Pro. Absent from an older API. */
   cadence?: 'daily' | 'weekly';
   channels: BriefChannel[];
@@ -46,16 +50,21 @@ export interface TelegramLink {
   expiresAt: string;
 }
 
-const SLACK_RESULTS: Record<string, { tone: 'success' | 'error'; title: string; text: string }> = {
-  connected: { tone: 'success', title: 'Slack connected', text: 'Your first brief is on its way to the channel.' },
-  cancelled: { tone: 'error', title: 'Slack not connected', text: 'You cancelled on Slack, so nothing was added.' },
-  expired: { tone: 'error', title: 'That link expired', text: 'Start again with Add to Slack. Each link works once and lasts 15 minutes.' },
-  error: { tone: 'error', title: 'Slack not connected', text: 'Slack did not complete the connection. Try Add to Slack again.' }
-};
+function installOutcome(service: string, result: string): { tone: 'success' | 'error'; title: string; text: string } {
+  switch (result) {
+    case 'connected':
+      return { tone: 'success', title: `${service} connected`, text: 'Your first brief is on its way to the channel.' };
+    case 'cancelled':
+      return { tone: 'error', title: `${service} not connected`, text: `You cancelled on ${service}, so nothing was added.` };
+    case 'expired':
+      return { tone: 'error', title: 'That link expired', text: `Start again with Add to ${service}. Each link works once and lasts 15 minutes.` };
+    default:
+      return { tone: 'error', title: `${service} not connected`, text: `${service} did not complete the connection. Try Add to ${service} again.` };
+  }
+}
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const formatHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
-export const briefServiceName = (kind: BriefKind) => (kind === 'slack' ? 'Slack' : 'Telegram');
 
 export function browserTimezone() {
   try {
@@ -75,21 +84,22 @@ function timezoneOptions(current: string) {
   return Array.from(new Set(['UTC', current, ...zones]));
 }
 
-/** Reads `?slack=<result>` once, toasts what happened and removes it from the URL. Returns the result. */
-export function takeSlackReturn(): string | null {
+/** Reads `?slack=<result>` or `?discord=<result>` once, toasts what happened and removes it from the URL. Returns the result. */
+export function takeInstallReturn(): string | null {
   const params = new URLSearchParams(window.location.search);
-  const result = params.get('slack');
-  if (!result) return null;
-  const outcome = SLACK_RESULTS[result] ?? SLACK_RESULTS.error;
+  const kind = (['slack', 'discord'] as const).find((key) => params.get(key));
+  const result = kind && params.get(kind);
+  if (!kind || !result) return null;
+  const outcome = installOutcome(CHAT_SERVICE_NAMES[kind], result);
   if (outcome.tone === 'success') toast.success(outcome.text, { title: outcome.title });
   else toast.error(outcome.text, { title: outcome.title });
-  params.delete('slack');
+  params.delete(kind);
   const query = params.toString();
   window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
   return result;
 }
 
-export function useBriefChannels(projectId: string | undefined, { returnTo = 'alerts' }: { returnTo?: SlackReturnPage } = {}) {
+export function useBriefChannels(projectId: string | undefined, { returnTo = 'alerts' }: { returnTo?: InstallReturnPage } = {}) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const [status, setStatus] = useState<BriefOverview>();
   const [message, setMessage] = useState('');
@@ -175,17 +185,17 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
     if (created) setLink(created);
   }
 
-  async function connectSlack() {
+  async function connectChannel(kind: InstallKind) {
     const created = await run(
-      'connect-slack',
+      `connect-${kind}`,
       () =>
-        request('/v1/dashboard/briefs/slack/link', {
+        request(`/v1/dashboard/briefs/${kind}/link`, {
           method: 'POST',
           body: JSON.stringify({ projectId: status?.project.id ?? projectId, timezone: browserTimezone(), returnTo })
         }) as Promise<{ url: string }>,
-      'Could not start the Slack connection'
+      `Could not start the ${CHAT_SERVICE_NAMES[kind]} connection`
     );
-    // Slack's own screen asks which channel to use, then sends the person back to `returnTo`.
+    // The service's own screen asks which channel to use, then sends the person back to `returnTo`.
     if (created) window.location.assign(created.url);
   }
 
@@ -200,7 +210,7 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
 
   async function sendNow(channel: BriefChannel) {
     const sent = await run(`test-${channel.id}`, () => request(`/v1/dashboard/briefs/channels/${channel.id}/test`, { method: 'POST' }), 'Could not send the brief');
-    if (sent) toast.success(`Check ${briefServiceName(channel.kind)}.`, { title: 'Brief sent' });
+    if (sent) toast.success(`Check ${CHAT_SERVICE_NAMES[channel.kind]}.`, { title: 'Brief sent' });
   }
 
   async function disconnect(channel: BriefChannel) {
@@ -209,7 +219,7 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
     if (removed) setStatus((current) => current && { ...current, channels: current.channels.filter((item) => item.id !== channel.id) });
   }
 
-  return { status, message, link, busy, load, connectTelegram, connectSlack, update, sendNow, disconnect };
+  return { status, message, link, busy, load, connectTelegram, connectChannel, update, sendNow, disconnect };
 }
 
 export type BriefChannels = ReturnType<typeof useBriefChannels>;
@@ -222,7 +232,7 @@ function ChannelRows({ briefs, channels }: { briefs: BriefChannels; channels: Br
       {channels.map((channel) => (
         <div key={channel.id} className="border-t border-neutral-100 dark:border-slate-800">
           <SettingsRow
-            label={channel.chatName ?? `${briefServiceName(channel.kind)} chat`}
+            label={channel.chatName ?? `${CHAT_SERVICE_NAMES[channel.kind]} chat`}
             hint={channel.lastError ? `Stopped: ${channel.lastError}` : channel.lastSentOn ? `Last brief ${channel.lastSentOn}` : 'No brief sent yet'}
             actions={
               <>
@@ -276,9 +286,9 @@ function ChannelRows({ briefs, channels }: { briefs: BriefChannels; channels: Br
   );
 }
 
-/** The Telegram or Slack card: connect button, the Telegram link while waiting, and each chat's settings. */
-export function BriefChannelCard({ kind, briefs }: { kind: BriefKind; briefs: BriefChannels }) {
-  const { status, busy, link, connectTelegram, connectSlack } = briefs;
+/** The Telegram, Slack or Discord card: connect button, the Telegram link while waiting, and each chat's settings. */
+export function BriefChannelCard({ kind, briefs }: { kind: ChatKind; briefs: BriefChannels }) {
+  const { status, busy, link, connectTelegram, connectChannel } = briefs;
   if (!status) return null;
   const channels = status.channels.filter((channel) => channel.kind === kind);
   const connected = channels.length > 0;
@@ -341,31 +351,35 @@ export function BriefChannelCard({ kind, briefs }: { kind: BriefKind; briefs: Br
     );
   }
 
+  const service = CHAT_SERVICE_NAMES[kind];
+  const configured = status[kind]?.configured ?? false;
   return (
     <SettingsCard
-      iconNode={<SlackLogo size={20} />}
+      iconNode={<ChatLogo kind={kind} size={20} />}
       title={
         <span className="flex flex-wrap items-center gap-2">
-          Slack
+          {service}
           {pill}
         </span>
       }
       description={
         connected
           ? `Briefs for ${status.project.name} are posted to the channels below.`
-          : 'Pick a channel on Slack and the brief is posted there. You choose the channel on Slack, and TraceIQ can only post to that one.'
+          : `Pick a channel on ${service} and the brief is posted there. TraceIQ can only post to the channel you choose.${
+              kind === 'discord' ? ' You need the Manage Webhooks permission on that server.' : ''
+            }`
       }
       actions={
-        status.slack.configured ? (
-          <button type="button" className={connected ? secondaryButton : primaryButton} onClick={connectSlack} disabled={busy === 'connect-slack'}>
-            {busy === 'connect-slack' ? 'Opening Slack…' : connected ? 'Add another channel' : 'Add to Slack'}
+        configured ? (
+          <button type="button" className={connected ? secondaryButton : primaryButton} onClick={() => connectChannel(kind)} disabled={busy === `connect-${kind}`}>
+            {busy === `connect-${kind}` ? `Opening ${service}…` : connected ? 'Add another channel' : `Add to ${service}`}
           </button>
         ) : null
       }
     >
-      {!status.slack.configured ? (
+      {!configured ? (
         <p className="border-t border-neutral-100 px-5 py-4 text-sm text-neutral-500 dark:border-slate-800 dark:text-slate-400">
-          Slack is not set up on this TraceIQ server yet.
+          {service} is not set up on this TraceIQ server yet.
         </p>
       ) : null}
       <ChannelRows briefs={briefs} channels={channels} />

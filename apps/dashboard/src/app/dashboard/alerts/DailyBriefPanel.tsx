@@ -4,15 +4,15 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { Skeleton } from '@/components/Skeleton';
 import { Notice, SettingsCard, SettingsSection } from '../settings/SettingsUI';
-import { BriefChannelCard, browserTimezone, takeSlackReturn, useBriefChannels } from './brief-channels';
+import { BriefChannelCard, browserTimezone, takeInstallReturn, useBriefChannels } from './brief-channels';
 
 export function DailyBriefPanel({ projectId }: { projectId?: string }) {
   const briefs = useBriefChannels(projectId, { returnTo: 'alerts' });
   const { status, message } = briefs;
 
-  // Slack sends the person back here with ?slack=<result>. Say what happened, then tidy the URL.
+  // Slack and Discord send the person back here with ?slack= or ?discord=<result>. Say what happened, then tidy the URL.
   useEffect(() => {
-    takeSlackReturn();
+    takeInstallReturn();
   }, []);
 
   if (!status) {
@@ -52,11 +52,12 @@ export function DailyBriefPanel({ projectId }: { projectId?: string }) {
           </Notice>
         ) : null}
 
-        {!status.telegram.configured && !status.slack.configured ? (
-          <Notice tone="info">Neither Telegram nor Slack is set up on this TraceIQ server yet, so briefs cannot be sent.</Notice>
+        {!status.telegram.configured && !status.slack.configured && !status.discord?.configured ? (
+          <Notice tone="info">None of Telegram, Slack or Discord is set up on this TraceIQ server yet, so briefs cannot be sent.</Notice>
         ) : null}
         <BriefChannelCard kind="telegram" briefs={briefs} />
         <BriefChannelCard kind="slack" briefs={briefs} />
+        <BriefChannelCard kind="discord" briefs={briefs} />
 
         {message ? <Notice tone="error">{message}</Notice> : null}
       </SettingsSection>

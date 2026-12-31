@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import Alert02Icon from '@hugeicons/core-free-icons/Alert02Icon';
+import BubbleChatIcon from '@hugeicons/core-free-icons/BubbleChatIcon';
 import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02Icon';
 import Copy01Icon from '@hugeicons/core-free-icons/Copy01Icon';
 import Delete02Icon from '@hugeicons/core-free-icons/Delete02Icon';
@@ -11,7 +12,7 @@ import PauseIcon from '@hugeicons/core-free-icons/PauseIcon';
 import PlayIcon from '@hugeicons/core-free-icons/PlayIcon';
 import UserGroupIcon from '@hugeicons/core-free-icons/UserGroupIcon';
 import WebhookIcon from '@hugeicons/core-free-icons/WebhookIcon';
-import { SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { ChatLogo } from '@/components/BrandLogos';
 import { deliveryLabel, deliveryOutcome } from '@/lib/alert-delivery';
 import {
   alertDestinations,
@@ -34,9 +35,8 @@ import { DashboardDialog } from '../DashboardDialog';
 
 /** The small mark for a destination: the service's logo, or a neutral icon. */
 export function DestinationIcon({ kind, size = 16 }: { kind: DestinationKind; size?: number }) {
-  if (kind === 'telegram') return <TelegramLogo size={size} />;
-  if (kind === 'slack') return <SlackLogo size={size} />;
-  const icon = kind === 'email' ? Mail01Icon : kind === 'group' ? UserGroupIcon : WebhookIcon;
+  if (kind === 'telegram' || kind === 'slack' || kind === 'discord') return <ChatLogo kind={kind} size={size} />;
+  const icon = kind === 'email' ? Mail01Icon : kind === 'group' ? UserGroupIcon : kind === 'chat' ? BubbleChatIcon : WebhookIcon;
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} className="text-neutral-500 dark:text-slate-400" />;
 }
 

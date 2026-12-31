@@ -1899,7 +1899,7 @@ await traceiq.surveys.submitResponse(survey.id, [
         <P>When an alert fires you can be reached through any of these channels:</P>
         <Bullets
           items={[
-            ['Telegram or Slack', 'A message in a chat you have already connected under Alerts → Daily brief. Pick it in the alert form under "Telegram and Slack"; no URL to paste. An alert can only use its own project\'s chats. If the chat blocks the bot or the Slack channel is archived, TraceIQ switches that chat off and shows why, and a chat you have paused is skipped.'],
+            ['Telegram, Slack or Discord', 'A message in a chat you have already connected under Alerts → Daily brief. Pick it in the alert form under "Telegram, Slack and Discord"; no URL to paste. An alert can only use its own project\'s chats. If the chat blocks the bot the Slack channel is archived or the Discord webhook is deleted, TraceIQ switches that chat off and shows why, and a chat you have paused is skipped.'],
             ['Webhook', 'A POST with the alert details to any URL (Slack, ops tools, …).'],
             ['Email', 'A formatted email to any list of recipients, or to the members of a saved notification group. Groups live under Alerts, so you can attach an on-call list to many alerts and edit it once.']
           ]}

@@ -40,7 +40,7 @@ interface AlertsResponse {
     }>;
   }>;
   notificationGroups: Array<{ id: string; name: string; memberEmails: string[] }>;
-  /** Telegram chats and Slack channels connected under Daily brief. Absent from an older API. */
+  /** Telegram chats, Slack and Discord channels connected under Daily brief. Absent from an older API. */
   chatChannels?: ChatChannelOption[];
   recentEvents: Array<{ id: string; alertName: string; value: number | null; message: string; triggeredAt: string }>;
   entitlement: { available: boolean; plan: string } | null;

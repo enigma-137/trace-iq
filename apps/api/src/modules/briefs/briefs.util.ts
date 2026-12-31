@@ -4,6 +4,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { TodayStoryFacts } from '../insights/insights.service';
 
+/** The chat services a project can connect for its brief and alerts. */
+export type ChatKind = 'telegram' | 'slack' | 'discord';
+export const CHAT_SERVICE_NAMES: Record<ChatKind, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord' };
+
 export const DEFAULT_SEND_HOUR = 8;
 export const DEFAULT_TIMEZONE = 'UTC';
 export const LINK_CODE_TTL_MS = 15 * 60 * 1000;
@@ -268,6 +272,53 @@ export function buildSlackBriefMessage(input: BriefInput): string {
   return lines.join('\n');
 }
 
+/** Discord rejects a message whose text is longer than this. */
+export const DISCORD_MAX_LENGTH = 2000;
+const DISCORD_MAX_NAME = 200;
+
+/** Escapes Discord markdown, so names and event text show exactly as written. */
+export function escapeDiscord(value: string): string {
+  return value.replace(/[\\*_~`|[\]<>]/g, '\\$&').replace(/^(\s*)(#|-#)/gm, '$1\\$2');
+}
+
+/** Shortens to `max` characters, ending in "…", without cutting an emoji in half. */
+function clipText(value: string, max: number): string {
+  if (value.length <= max) return value;
+  return `${value.slice(0, Math.max(0, max - 1)).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
+/** Builds a message around `body`, shortening only the body when the whole is too long, so the link at the end survives. */
+function fitDiscord(body: string, build: (body: string) => string): string {
+  const full = build(body);
+  const over = full.length - DISCORD_MAX_LENGTH;
+  // Escaping only ever adds characters, so dropping `over` from the raw text is always enough.
+  return over > 0 ? build(clipText(body, Math.max(1, body.length - over))) : full;
+}
+
+/** The same brief as {@link buildBriefMessage}, in Discord markdown. */
+export function buildDiscordBriefMessage(input: BriefInput): string {
+  const { facts, revenue } = input;
+  const cadence = input.cadence ?? 'daily';
+
+  const summary: string[] = [];
+  const stats = statsLine(input.narrative, facts);
+  if (stats) summary.push(stats);
+  if (revenue) {
+    const failed = revenue.failed > 0 ? ` · ${revenue.failed.toLocaleString('en')} failed` : '';
+    summary.push(`Revenue: ${escapeDiscord(formatMoney(revenue.total, revenue.currency))} · ${revenue.transactions.toLocaleString('en')} paid${failed}`);
+  }
+  const action = suggestAction(facts, revenue, cadence);
+
+  return fitDiscord(input.narrative, (narrative) => {
+    const lines = [`**${escapeDiscord(clipText(input.projectName, DISCORD_MAX_NAME))}** · your ${periodLabel(cadence)} brief`, '', escapeDiscord(narrative)];
+    if (summary.length > 0) lines.push('', ...summary);
+    if (action) lines.push('', `**Look at this:** ${escapeDiscord(action)}`);
+    lines.push('', `[Open TraceIQ](${input.dashboardUrl})`);
+    if (cadence === 'weekly' && input.upgradeUrl) lines.push(`Want this every day? [Upgrade to Pro](${input.upgradeUrl}).`);
+    return lines.join('\n');
+  });
+}
+
 export interface ChatAlert {
   name: string;
   message: string;
@@ -287,4 +338,11 @@ export function buildTelegramAlertMessage(alert: ChatAlert): string {
 /** The same alert in Slack mrkdwn. */
 export function buildSlackAlertMessage(alert: ChatAlert): string {
   return [`*Alert: ${escapeSlack(alert.name)}*`, escapeSlack(alert.message), '', `<${alert.alertUrl}|Open in TraceIQ>`].join('\n');
+}
+
+/** The same alert in Discord markdown. */
+export function buildDiscordAlertMessage(alert: ChatAlert): string {
+  return fitDiscord(alert.message, (message) =>
+    [`**Alert: ${escapeDiscord(clipText(alert.name, DISCORD_MAX_NAME))}**`, escapeDiscord(message), '', `[Open in TraceIQ](${alert.alertUrl})`].join('\n')
+  );
 }

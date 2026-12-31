@@ -1,4 +1,5 @@
 import type { FilterCondition } from '@/components/SegmentFilters';
+import { CHAT_SERVICE_NAMES, type ChatKind } from './chat-services';
 
 export interface AlertDelivery {
   channel: string;
@@ -51,7 +52,7 @@ export interface AlertGroup {
 
 export interface AlertChatChannel {
   id: string;
-  kind: 'telegram' | 'slack';
+  kind: ChatKind;
   name: string;
   enabled: boolean;
 }
@@ -181,7 +182,8 @@ export function latestDeliveries(deliveries: AlertDelivery[]): AlertDelivery[] {
   return sorted.filter((d) => newest - new Date(d.sentAt).getTime() < 60_000).slice(0, 5);
 }
 
-export type DestinationKind = 'telegram' | 'slack' | 'email' | 'webhook' | 'group';
+/** 'chat' is a chat that has since been disconnected, so its service is unknown. */
+export type DestinationKind = ChatKind | 'chat' | 'email' | 'webhook' | 'group';
 
 export interface AlertDestination {
   key: string;
@@ -198,13 +200,13 @@ export function alertDestinations(alert: AlertRecord, groups: AlertGroup[], chan
   for (const channelId of alert.chatChannelIds) {
     const channel = channels.find((item) => item.id === channelId);
     if (!channel) {
-      destinations.push({ key: channelId, kind: 'slack', label: 'Disconnected chat', note: 'This chat was disconnected. Pick another when you edit the alert.' });
+      destinations.push({ key: channelId, kind: 'chat', label: 'Disconnected chat', note: 'This chat was disconnected. Pick another when you edit the alert.' });
       continue;
     }
     destinations.push({
       key: channelId,
       kind: channel.kind,
-      label: `${channel.kind === 'slack' ? 'Slack' : 'Telegram'} · ${channel.name}`,
+      label: `${CHAT_SERVICE_NAMES[channel.kind]} · ${channel.name}`,
       note: channel.enabled ? null : 'Paused in Daily brief, so alerts skip it until it is turned on.'
     });
   }

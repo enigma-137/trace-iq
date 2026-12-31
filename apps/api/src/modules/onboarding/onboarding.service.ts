@@ -9,7 +9,7 @@ export interface OnboardingSteps {
   firstEvent: boolean;
   /** At least one person was identified (a user id, not just an anonymous visitor). */
   identifiedUser: boolean;
-  /** A Telegram chat or Slack channel is connected and switched on for the daily brief. */
+  /** A Telegram chat, or a Slack or Discord channel, is connected and switched on for the daily brief. */
   briefChannel: boolean;
   /** The project has at least one alert. */
   alert: boolean;

@@ -1,20 +1,29 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service';
-import { ChatAlert, buildSlackAlertMessage, buildTelegramAlertMessage } from './briefs.util';
+import {
+  CHAT_SERVICE_NAMES,
+  ChatAlert,
+  ChatKind,
+  buildDiscordAlertMessage,
+  buildSlackAlertMessage,
+  buildTelegramAlertMessage
+} from './briefs.util';
+import { DiscordClient } from './discord.client';
 import { SlackClient } from './slack.client';
 import { TelegramClient } from './telegram.client';
 
 export interface ChatChannelOption {
   [column: string]: unknown;
   id: string;
-  kind: 'telegram' | 'slack';
+  kind: ChatKind;
   name: string;
   enabled: boolean;
 }
 
 export interface ChatDelivery {
   channelId: string;
-  kind: 'telegram' | 'slack';
+  /** The service, or 'chat' when the channel is gone and we can no longer tell. */
+  kind: ChatKind | 'chat';
   name: string;
   status: 'sent' | 'failed' | 'skipped';
   error: string | null;
@@ -23,7 +32,7 @@ export interface ChatDelivery {
 interface ChannelRow {
   [column: string]: unknown;
   id: string;
-  kind: 'telegram' | 'slack';
+  kind: ChatKind;
   chatId: string;
   chatName: string | null;
   webhookUrl: string | null;
@@ -42,13 +51,14 @@ export class ChatNotifier {
   constructor(
     private readonly database: DatabaseService,
     private readonly telegram: TelegramClient,
-    private readonly slack: SlackClient
+    private readonly slack: SlackClient,
+    private readonly discord: DiscordClient
   ) {}
 
   /** The project's connected chats, for the alert form. The webhook URL is never selected. */
   async listForProject(projectId: string): Promise<ChatChannelOption[]> {
     const result = await this.database.query<ChatChannelOption>(
-      `SELECT id, kind, COALESCE(chat_name, CASE kind WHEN 'slack' THEN 'Slack channel' ELSE 'Telegram chat' END) AS name, enabled
+      `SELECT id, kind, COALESCE(chat_name, CASE kind WHEN 'slack' THEN 'Slack channel' WHEN 'discord' THEN 'Discord channel' ELSE 'Telegram chat' END) AS name, enabled
        FROM brief_channels WHERE project_id = $1 ORDER BY created_at`,
       [projectId]
     );
@@ -78,7 +88,7 @@ export class ChatNotifier {
       rows = result.rows;
     } catch (error) {
       this.logger.error(`Could not load chat channels for an alert: ${error instanceof Error ? error.message : 'unknown error'}`);
-      return channelIds.map((id) => ({ channelId: id, kind: 'slack', name: id, status: 'failed', error: 'Could not load the channel.' }));
+      return channelIds.map((id) => ({ channelId: id, kind: 'chat', name: id, status: 'failed', error: 'Could not load the channel.' }));
     }
 
     const byId = new Map(rows.map((row) => [row.id, row]));
@@ -86,7 +96,7 @@ export class ChatNotifier {
     for (const id of channelIds) {
       const channel = byId.get(id);
       if (!channel) {
-        deliveries.push({ channelId: id, kind: 'slack', name: 'Removed channel', status: 'failed', error: 'This channel was disconnected.' });
+        deliveries.push({ channelId: id, kind: 'chat', name: 'Removed channel', status: 'failed', error: 'This channel was disconnected.' });
         continue;
       }
       deliveries.push(await this.sendOne(channel, alert));
@@ -95,7 +105,7 @@ export class ChatNotifier {
   }
 
   private async sendOne(channel: ChannelRow, alert: ChatAlert): Promise<ChatDelivery> {
-    const name = channel.chatName ?? (channel.kind === 'slack' ? 'Slack channel' : 'Telegram chat');
+    const name = channel.chatName ?? (channel.kind === 'telegram' ? 'Telegram chat' : `${CHAT_SERVICE_NAMES[channel.kind]} channel`);
     const base = { channelId: channel.id, kind: channel.kind, name };
     if (!channel.enabled) return { ...base, status: 'skipped', error: 'The channel is paused. Turn it on in Alerts → Daily brief.' };
 
@@ -105,8 +115,11 @@ export class ChatNotifier {
         const result = await this.telegram.sendMessage(channel.chatId, buildTelegramAlertMessage(alert));
         return this.outcome(channel, base, result);
       }
-      if (!channel.webhookUrl) return { ...base, status: 'failed', error: 'This Slack channel has no webhook. Connect it again.' };
-      const result = await this.slack.sendMessage(channel.webhookUrl, buildSlackAlertMessage(alert));
+      if (!channel.webhookUrl) return { ...base, status: 'failed', error: `This ${CHAT_SERVICE_NAMES[channel.kind]} channel has no webhook. Connect it again.` };
+      const result =
+        channel.kind === 'discord'
+          ? await this.discord.sendMessage(channel.webhookUrl, buildDiscordAlertMessage(alert))
+          : await this.slack.sendMessage(channel.webhookUrl, buildSlackAlertMessage(alert));
       return this.outcome(channel, base, result);
     } catch (error) {
       return { ...base, status: 'failed', error: error instanceof Error ? error.message.slice(0, 200) : 'Could not send.' };
@@ -115,7 +128,7 @@ export class ChatNotifier {
 
   private async outcome(
     channel: ChannelRow,
-    base: { channelId: string; kind: 'telegram' | 'slack'; name: string },
+    base: { channelId: string; kind: ChatKind; name: string },
     result: { ok: boolean; description?: string; permanent: boolean }
   ): Promise<ChatDelivery> {
     if (result.ok) return { ...base, status: 'sent', error: null };
