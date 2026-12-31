@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 const SEEN_KEY = 'traceiq-changelog-seen';
 const CHANGED_EVENT = 'traceiq:changelog-seen';
 
-function readSeen(): string | null {
+export function readChangelogSeen(): string | null {
   try {
     return localStorage.getItem(SEEN_KEY);
   } catch {
@@ -35,14 +35,14 @@ export function useChangelogUnseen(): boolean {
 
   useEffect(() => {
     let cancelled = false;
-    setSeen(readSeen());
+    setSeen(readChangelogSeen());
     fetch('/changelog/entries.json')
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { entries?: Array<{ slug: string }> } | null) => {
         if (!cancelled) setLatest(data?.entries?.[0]?.slug ?? null);
       })
       .catch(() => undefined);
-    const refresh = () => setSeen(readSeen());
+    const refresh = () => setSeen(readChangelogSeen());
     window.addEventListener(CHANGED_EVENT, refresh);
     window.addEventListener('storage', refresh);
     return () => {
