@@ -21,6 +21,8 @@ describe('integration tiles', () => {
     expect(returningIntegration(new URLSearchParams('github=complete&github_code=c'))).toBe('github');
     expect(returningIntegration(new URLSearchParams('linear=error&reason=x'))).toBe('linear');
     expect(returningIntegration(new URLSearchParams('slack=connected'))).toBe('slack');
+    expect(returningIntegration(new URLSearchParams('discord=connected'))).toBe('discord');
+    expect(returningIntegration(new URLSearchParams('open=discord'))).toBe('discord');
     expect(returningIntegration(new URLSearchParams('projectId=p'))).toBeNull();
   });
 
@@ -49,8 +51,9 @@ describe('integration tiles', () => {
     expect(linearTile({ ...connected, status: 'needs_reconnect' }).pill.tone).toBe('warning');
   });
 
-  it('Slack and Telegram: count the chats', () => {
+  it('Slack, Discord and Telegram: count the chats', () => {
     expect(briefTile('slack', true, 2).pill.text).toBe('2 channels');
+    expect(briefTile('discord', true, 1).pill.text).toBe('1 channel');
     expect(briefTile('telegram', true, 1).pill.text).toBe('1 chat');
     expect(briefTile('telegram', true, 0)).toMatchObject({ connected: false, available: true });
     expect(briefTile('slack', false, 0)).toMatchObject({ available: false });
@@ -63,23 +66,24 @@ describe('integrations page', () => {
   const grid = read('app/dashboard/settings/integrations/IntegrationsGrid.tsx');
   const channels = read('app/dashboard/alerts/brief-channels.tsx');
 
-  it('lays out a responsive grid of all four, each opening its settings in a dialog', () => {
+  it('lays out a responsive grid of all five, each opening its settings in a dialog', () => {
     expect(grid).toContain('grid gap-4 sm:grid-cols-2 xl:grid-cols-3');
-    expect(grid).toContain("const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'telegram'];");
+    expect(grid).toContain("const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'discord', 'telegram'];");
     expect(grid).toContain('<BriefChannelCard kind={open} briefs={briefs} />');
     expect(grid).toContain('role="dialog"');
   });
 
-  it('connects Slack from here and comes back here', () => {
+  it('connects Slack and Discord from here and comes back here', () => {
     expect(grid).toContain("useBriefChannels(projectId, { returnTo: 'integrations' })");
     expect(channels).toContain('timezone: browserTimezone(), returnTo })');
-    expect(grid).toContain("if (returning === 'slack') takeSlackReturn();");
+    expect(grid).toContain("if (returning === 'slack' || returning === 'discord') takeInstallReturn();");
   });
 
-  it('the Alerts page uses the same Slack and Telegram cards', () => {
+  it('the Alerts page uses the same Telegram, Slack and Discord cards', () => {
     const panel = read('app/dashboard/alerts/DailyBriefPanel.tsx');
     expect(panel).toContain("useBriefChannels(projectId, { returnTo: 'alerts' })");
     expect(panel).toContain('<BriefChannelCard kind="telegram" briefs={briefs} />');
     expect(panel).toContain('<BriefChannelCard kind="slack" briefs={briefs} />');
+    expect(panel).toContain('<BriefChannelCard kind="discord" briefs={briefs} />');
   });
 });

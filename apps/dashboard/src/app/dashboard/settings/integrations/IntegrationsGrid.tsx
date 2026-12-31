@@ -6,9 +6,9 @@ import { readActiveProjectIdFromDocument } from '@/lib/active-project';
 import type { LinearStatusResponse } from '@/lib/linear';
 import type { GitHubStatusResponse } from '@/lib/github-integration';
 import { GitHubIcon, LinearIcon } from '@/components/ProviderIcons';
-import { SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { DiscordLogo, SlackLogo, TelegramLogo } from '@/components/BrandLogos';
 import { Skeleton } from '@/components/Skeleton';
-import { BriefChannelCard, takeSlackReturn, useBriefChannels } from '../../alerts/brief-channels';
+import { BriefChannelCard, takeInstallReturn, useBriefChannels } from '../../alerts/brief-channels';
 import { briefTile, githubTile, linearTile, returningIntegration, type IntegrationKey, type TileState } from '@/lib/integration-tiles';
 import { GITHUB_INTEGRATION_API } from './github-install';
 import { GitHubIntegrationCard } from './GitHubIntegrationCard';
@@ -33,6 +33,11 @@ const TILES: Record<IntegrationKey, { name: string; icon: ReactNode; description
     icon: <SlackLogo size={20} />,
     description: 'Post the daily brief to a Slack channel you choose.'
   },
+  discord: {
+    name: 'Discord',
+    icon: <DiscordLogo size={20} />,
+    description: 'Post alerts and the daily brief to a Discord channel you choose.'
+  },
   telegram: {
     name: 'Telegram',
     icon: <TelegramLogo size={20} />,
@@ -40,7 +45,7 @@ const TILES: Record<IntegrationKey, { name: string; icon: ReactNode; description
   }
 };
 
-const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'telegram'];
+const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'discord', 'telegram'];
 
 /** Settings → Integrations: one card per tool; Connect or Manage opens its full settings in a dialog. */
 export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: string }) {
@@ -77,10 +82,10 @@ export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: str
     setLinear(nextLinear);
   }, [supabase, query]);
 
-  // Coming back from GitHub, Linear or Slack: open that card so it can finish (GitHub, Linear) or show the result.
+  // Coming back from GitHub, Linear, Slack or Discord: open that card so it can finish (GitHub, Linear) or show the result.
   useEffect(() => {
     const returning = returningIntegration(new URLSearchParams(window.location.search));
-    if (returning === 'slack') takeSlackReturn();
+    if (returning === 'slack' || returning === 'discord') takeInstallReturn();
     if (returning) setOpen(returning);
     void refresh();
   }, [refresh]);
@@ -96,6 +101,11 @@ export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: str
     linear: linear === 'error' || linear === null ? linear : linearTile(linear),
     slack: briefs.status
       ? briefTile('slack', briefs.status.slack.configured, briefs.status.channels.filter((c) => c.kind === 'slack').length)
+      : briefs.message
+        ? 'error'
+        : null,
+    discord: briefs.status
+      ? briefTile('discord', briefs.status.discord?.configured ?? false, briefs.status.channels.filter((c) => c.kind === 'discord').length)
       : briefs.message
         ? 'error'
         : null,
@@ -117,7 +127,7 @@ export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: str
       <IntegrationDialog open={open !== null} title={open ? `${TILES[open].name} settings` : ''} onClose={close}>
         {open === 'github' ? <GitHubIntegrationCard projectId={projectId} /> : null}
         {open === 'linear' ? <LinearIntegrationCard projectId={projectId} /> : null}
-        {open === 'slack' || open === 'telegram' ? (
+        {open === 'slack' || open === 'discord' || open === 'telegram' ? (
           <div className="grid gap-3">
             <BriefChannelCard kind={open} briefs={briefs} />
             <p className="text-xs text-neutral-500 dark:text-slate-400">

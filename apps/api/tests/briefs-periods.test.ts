@@ -200,7 +200,7 @@ describe('Telegram commands', () => {
       if (/FROM projects WHERE id/.test(text)) return rows([{ id: 'proj_1', name: 'Nuwell', organizationId: 'org_1' }]);
       return affected(0);
     });
-    const service = new BriefsService(db as never, { requireWritableProject: vi.fn(), requireActiveProject: vi.fn() } as never, insights as never, telegram as never, slack as never, entitlements as never);
+    const service = new BriefsService(db as never, { requireWritableProject: vi.fn(), requireActiveProject: vi.fn() } as never, insights as never, telegram as never, slack as never, { isConfigured: false } as never, entitlements as never);
     const say = (text: string) => service.handleTelegramUpdate({ message: { text, chat: { id: chatId, type: 'private' } } });
     const press = (data: string, id = 'cb_1') => service.handleTelegramUpdate({ callback_query: { id, data, message: { chat: { id: chatId, type: 'private' } } } });
     return { db, service, chatId, say, press };

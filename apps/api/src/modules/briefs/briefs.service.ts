@@ -8,6 +8,8 @@ import { InsightsService } from '../insights/insights.service';
 import { ProjectsService } from '../projects/projects.service';
 import { loadRevenueSettings, queryRevenueTotals, revenueActive } from '../revenue/revenue.util';
 import {
+  CHAT_SERVICE_NAMES,
+  ChatKind,
   DEFAULT_SEND_HOUR,
   DEFAULT_TIMEZONE,
   LINK_CODE_TTL_MS,
@@ -19,6 +21,7 @@ import {
   periodRevenueInterval,
   parsePeriod,
   buildBriefMessage,
+  buildDiscordBriefMessage,
   buildSlackBriefMessage,
   escapeHtml,
   hashLinkCode,
@@ -28,6 +31,7 @@ import {
   localDateAndHour,
   newLinkCode
 } from './briefs.util';
+import { DiscordClient } from './discord.client';
 import { SlackClient } from './slack.client';
 import { MAX_QUESTION_LENGTH, askFailureMessage, clipAnswer, markdownToTelegramHtml } from './telegram-ask.util';
 import { TelegramClient, TelegramSendResult } from './telegram.client';
@@ -36,7 +40,7 @@ export interface BriefChannel {
   [column: string]: unknown;
   id: string;
   projectId: string;
-  kind: 'telegram' | 'slack';
+  kind: ChatKind;
   chatId: string;
   chatName: string | null;
   enabled: boolean;
@@ -94,23 +98,37 @@ const CHANNEL_COLUMNS = `
 
 const dashboardUrl = () => (process.env.DASHBOARD_URL ?? 'https://traceiq.run').replace(/\/+$/, '');
 
-/** Where Slack's callback sends the browser, by the page "Add to Slack" was started from. */
-const SLACK_RETURN_PAGES = {
+/** Where a Slack or Discord callback sends the browser, by the page the connection was started from. */
+const INSTALL_RETURN_PAGES = {
   alerts: '/dashboard/alerts?tab=brief&',
   integrations: '/dashboard/settings/integrations?'
 } as const;
-type SlackReturnPage = keyof typeof SLACK_RETURN_PAGES;
+type InstallReturnPage = keyof typeof INSTALL_RETURN_PAGES;
+
+/** What the OAuth redirect back from Slack or Discord carries. */
+interface InstallCallback {
+  code?: string;
+  state?: string;
+  error?: string;
+}
+
+/** A channel picked on Slack or Discord, ready to save. */
+interface ChannelInstall {
+  webhookUrl: string;
+  channelId: string;
+  chatName: string;
+}
 
 /**
- * The OAuth `state` for Slack: the one-time link code, plus `.integrations` when the person
+ * The OAuth `state` for Slack and Discord: the one-time link code, plus `.integrations` when the person
  * started on the Integrations page. Link codes are base64url, so they never contain a dot.
  * Only a known page name is ever added, and only the code part is redeemed.
  */
-export function slackState(code: string, returnTo?: unknown): string {
+export function installState(code: string, returnTo?: unknown): string {
   return returnTo === 'integrations' ? `${code}.integrations` : code;
 }
 
-export function readSlackState(state?: string): { code: string | null; page: SlackReturnPage } {
+export function readInstallState(state?: string): { code: string | null; page: InstallReturnPage } {
   if (!state) return { code: null, page: 'alerts' };
   const dot = state.lastIndexOf('.');
   if (dot !== -1 && state.slice(dot + 1) === 'integrations') return { code: state.slice(0, dot) || null, page: 'integrations' };
@@ -127,6 +145,7 @@ export class BriefsService {
     private readonly insights: InsightsService,
     private readonly telegram: TelegramClient,
     private readonly slack: SlackClient,
+    private readonly discord: DiscordClient,
     private readonly entitlements: EntitlementService,
     @Optional() private readonly ask?: AskService
   ) {}
@@ -182,6 +201,7 @@ export class BriefsService {
         botUsername: this.telegram.isConfigured ? this.telegram.botUsername : null
       },
       slack: { configured: this.slack.isConfigured },
+      discord: { configured: this.discord.isConfigured },
       // 'weekly' on the Free plan (Mondays, last 7 days); 'daily' on Pro.
       cadence: await this.cadenceFor(project.id),
       channels: channels.rows
@@ -190,48 +210,88 @@ export class BriefsService {
 
   /** The "Add to Slack" link. Slack sends the person back to {@link finishSlackInstall}. */
   async createSlackLink(user: DashboardUser, projectId?: string, timezone?: unknown, returnTo?: unknown) {
-    if (!this.slack.isConfigured) {
-      throw new ServiceUnavailableException('Slack is not set up on this TraceIQ server.');
+    return this.createInstallLink('slack', this.slack, user, projectId, timezone, returnTo);
+  }
+
+  /** The "Add to Discord" link. Discord sends the person back to {@link finishDiscordInstall}. */
+  async createDiscordLink(user: DashboardUser, projectId?: string, timezone?: unknown, returnTo?: unknown) {
+    return this.createInstallLink('discord', this.discord, user, projectId, timezone, returnTo);
+  }
+
+  async finishSlackInstall(params: InstallCallback): Promise<string> {
+    return this.finishInstall('slack', params, async (code) => {
+      const exchanged = await this.slack.exchangeCode(code);
+      if ('error' in exchanged) return exchanged;
+      const { webhookUrl, channelId, channelName, teamName } = exchanged.install;
+      const channel = `#${channelName.replace(/^#/, '')}`;
+      return { install: { webhookUrl, channelId, chatName: teamName ? `${channel} (${teamName})` : channel } };
+    });
+  }
+
+  async finishDiscordInstall(params: InstallCallback): Promise<string> {
+    return this.finishInstall('discord', params, async (code) => {
+      const exchanged = await this.discord.exchangeCode(code);
+      if ('error' in exchanged) return exchanged;
+      const { webhookUrl, channelId, webhookName } = exchanged.install;
+      // Discord doesn't say which channel by name, so the id's last digits tell two apart.
+      return { install: { webhookUrl, channelId, chatName: `${webhookName} (channel …${channelId.slice(-4)})` } };
+    });
+  }
+
+  private async createInstallLink(
+    kind: 'slack' | 'discord',
+    client: { isConfigured: boolean; authorizeUrl(state: string): string },
+    user: DashboardUser,
+    projectId?: string,
+    timezone?: unknown,
+    returnTo?: unknown
+  ) {
+    if (!client.isConfigured) {
+      throw new ServiceUnavailableException(`${CHAT_SERVICE_NAMES[kind]} is not set up on this TraceIQ server.`);
     }
     const project = await this.projects.requireWritableProject(user, projectId);
-    const { code, expiresAt } = await this.storeLinkCode(user.id, project.id, 'slack', timezone);
-    return { url: this.slack.authorizeUrl(slackState(code, returnTo)), expiresAt };
+    const { code, expiresAt } = await this.storeLinkCode(user.id, project.id, kind, timezone);
+    return { url: client.authorizeUrl(installState(code, returnTo)), expiresAt };
   }
 
   /**
-   * Slack redirects the browser here after the person picks a channel. Returns the dashboard
-   * URL to send them on to. Identity comes from the one-time `state`, not a session: it was
-   * made for a signed-in user with write access and can be used once.
+   * Slack or Discord redirects the browser here after the person picks a channel. Returns the
+   * dashboard URL to send them on to. Identity comes from the one-time `state`, not a session:
+   * it was made for a signed-in user with write access and can be used once.
    */
-  async finishSlackInstall(params: { code?: string; state?: string; error?: string }): Promise<string> {
-    const { code: linkCode, page } = readSlackState(params.state);
-    const back = (result: string) => `${dashboardUrl()}${SLACK_RETURN_PAGES[page]}slack=${result}`;
+  private async finishInstall(
+    kind: 'slack' | 'discord',
+    params: InstallCallback,
+    exchange: (code: string) => Promise<{ install: ChannelInstall } | { error: string }>
+  ): Promise<string> {
+    const { code: linkCode, page } = readInstallState(params.state);
+    const back = (result: string) => `${dashboardUrl()}${INSTALL_RETURN_PAGES[page]}${kind}=${result}`;
     if (params.error) return back('cancelled');
     if (!params.code || !linkCode) return back('error');
 
-    const redeemed = await this.redeemStoredCode(linkCode, 'slack');
+    const redeemed = await this.redeemStoredCode(linkCode, kind);
     if (!redeemed) return back('expired');
 
-    const exchanged = await this.slack.exchangeCode(params.code);
+    const exchanged = await exchange(params.code);
     if ('error' in exchanged) {
-      this.logger.warn(`Slack install failed: ${exchanged.error}`);
+      this.logger.warn(`${CHAT_SERVICE_NAMES[kind]} install failed: ${exchanged.error}`);
       return back('error');
     }
     const { install } = exchanged;
     const today = localDateAndHour(new Date(), redeemed.timezone).date;
-    const chatName = install.teamName ? `#${install.channelName.replace(/^#/, '')} (${install.teamName})` : `#${install.channelName.replace(/^#/, '')}`;
 
     const saved = await this.database.query<BriefChannel>(
       `INSERT INTO brief_channels (id, project_id, kind, chat_id, chat_name, webhook_url, send_hour, timezone, created_by_user_id, last_sent_on)
-       VALUES ($1, $2, 'slack', $3, $4, $5, $6, $7, $8, $9::date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date)
        ON CONFLICT (project_id, kind, chat_id)
        DO UPDATE SET enabled = true, chat_name = EXCLUDED.chat_name, webhook_url = EXCLUDED.webhook_url, last_error = NULL, updated_at = now()
        RETURNING ${CHANNEL_COLUMNS}`,
       [
         `brc_${randomUUID().replace(/-/g, '')}`,
         redeemed.projectId,
+        kind,
         install.channelId,
-        chatName,
+        install.chatName,
         install.webhookUrl,
         DEFAULT_SEND_HOUR,
         redeemed.timezone,
@@ -274,8 +334,8 @@ export class BriefsService {
     };
   }
 
-  /** Stores a one-time code (only its hash) that ties a chat or Slack install to this user and project. */
-  private async storeLinkCode(userId: string, projectId: string, kind: 'telegram' | 'slack', timezone: unknown) {
+  /** Stores a one-time code (only its hash) that ties a chat, Slack or Discord install to this user and project. */
+  private async storeLinkCode(userId: string, projectId: string, kind: ChatKind, timezone: unknown) {
     const zone = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
     const { code, hash } = newLinkCode();
     const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS).toISOString();
@@ -292,8 +352,8 @@ export class BriefsService {
     return { code, expiresAt };
   }
 
-  /** Uses up a code. Null when it is unknown, already used, expired, or made for the other service. */
-  private async redeemStoredCode(code: string, kind: 'telegram' | 'slack') {
+  /** Uses up a code. Null when it is unknown, already used, expired, or made for another service. */
+  private async redeemStoredCode(code: string, kind: ChatKind) {
     const redeemed = await this.database.query<{ projectId: string; userId: string; timezone: string; expiresAt: string }>(
       `DELETE FROM brief_link_codes WHERE code_hash = $1 AND kind = $2
        RETURNING project_id AS "projectId", user_id AS "userId", timezone, expires_at AS "expiresAt"`,
@@ -349,7 +409,7 @@ export class BriefsService {
     await this.projects.requireWritableProject(user, channel.projectId);
     const result = await this.sendBrief(channel, { force: true });
     if (result !== 'quiet' && !result.ok) {
-      throw new BadRequestException(result.description ?? `${channel.kind === 'slack' ? 'Slack' : 'Telegram'} did not accept the message.`);
+      throw new BadRequestException(result.description ?? `${CHAT_SERVICE_NAMES[channel.kind]} did not accept the message.`);
     }
     return { sent: true };
   }
@@ -422,12 +482,12 @@ export class BriefsService {
   /** Called every minute: sends the brief to every channel whose local send time has come. */
   async sendDueBriefs(now = new Date()): Promise<number> {
     const channels = await this.database.query<BriefChannel>(
-      `SELECT ${CHANNEL_COLUMNS} FROM brief_channels WHERE enabled AND kind IN ('telegram', 'slack')`
+      `SELECT ${CHANNEL_COLUMNS} FROM brief_channels WHERE enabled AND kind IN ('telegram', 'slack', 'discord')`
     );
 
     let sent = 0;
     for (const channel of channels.rows) {
-      // Telegram needs the bot token on this server; a Slack channel carries its own webhook.
+      // Telegram needs the bot token on this server; a Slack or Discord channel carries its own webhook.
       if (channel.kind === 'telegram' && !this.telegram.isConfigured) continue;
       // Cheap check first (hour reached, not sent today); only then look up the plan.
       if (!isBriefDue(channel, now).due) continue;
@@ -702,13 +762,14 @@ export class BriefsService {
       upgradeUrl: planCadence === 'weekly' ? `${dashboardUrl()}/dashboard/settings/billing` : undefined
     };
 
-    if (channel.kind === 'slack') {
+    if (channel.kind !== 'telegram') {
       const stored = await this.database.query<{ webhookUrl: string | null }>(
         `SELECT webhook_url AS "webhookUrl" FROM brief_channels WHERE id = $1`,
         [channel.id]
       );
       const webhookUrl = stored.rows[0]?.webhookUrl;
-      if (!webhookUrl) return { ok: false, status: 0, description: 'This Slack channel has no webhook. Connect it again.', permanent: true };
+      if (!webhookUrl) return { ok: false, status: 0, description: `This ${CHAT_SERVICE_NAMES[channel.kind]} channel has no webhook. Connect it again.`, permanent: true };
+      if (channel.kind === 'discord') return this.discord.sendMessage(webhookUrl, buildDiscordBriefMessage(input));
       return this.slack.sendMessage(webhookUrl, buildSlackBriefMessage(input));
     }
     return this.telegram.sendMessage(channel.chatId, buildBriefMessage(input));
