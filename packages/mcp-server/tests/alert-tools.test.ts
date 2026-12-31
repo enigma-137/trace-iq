@@ -49,7 +49,9 @@ describe('create_alert', () => {
       notificationGroupIds: ['grp_1'],
       chatChannelIds: ['brc_1']
     });
-    expect(calls).toEqual([
+    // After the POST it only reads the channels, to warn about a paused one.
+    expect(calls.slice(1).map((entry) => entry.method)).toEqual(['GET']);
+    expect(calls.slice(0, 1)).toEqual([
       {
         method: 'POST',
         path: '/v1/dashboard/alerts',

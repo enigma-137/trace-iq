@@ -69,6 +69,7 @@ export const MCP_READ_SCOPES = [
 
 /** Scopes the MCP server's write tools use. Granted only when the user allows changes. */
 export const MCP_WRITE_SCOPES = [
+  'analytics:write',
   'funnels:write',
   'errors:write',
   'security:write',
