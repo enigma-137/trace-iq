@@ -29,6 +29,7 @@ import { OverviewHero, type OverviewSignal } from './overview/OverviewHero';
 import { OverviewWorkspace, type OverviewWidget } from './overview/OverviewWorkspace';
 import { HealthBanner } from './HealthBanner';
 import { GitHubAnnouncement } from './GitHubAnnouncement';
+import { WhatsNewPopup } from './WhatsNewPopup';
 import { NowActivityPanel } from './NowActivityPanel';
 import { RecentLogsPanel } from './RecentLogsPanel';
 import { alpha2ToName } from '@/lib/country-codes';
@@ -757,6 +758,9 @@ export default async function DashboardPage({
         {overview?.project ? <HealthBanner projectId={canonicalProjectId} /> : null}
 
         {overview?.project ? <GitHubAnnouncement projectId={canonicalProjectId} /> : null}
+
+        {/* Not while someone is still setting up their first project. */}
+        {onboardingSteps?.firstEvent ? <WhatsNewPopup /> : null}
 
         {hasNoProject ? (
           <PageBanner
