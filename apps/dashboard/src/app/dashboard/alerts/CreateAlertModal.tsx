@@ -285,7 +285,7 @@ export function CreateAlertModal({
                     items={eventNames.map((n) => ({ value: n, label: n }))}
                     value={eventName}
                     onChange={setEventName}
-                    placeholder="Select or type event…"
+                    placeholder="Search events…"
                     aria-label="Event"
                     className="w-full"
                   />
