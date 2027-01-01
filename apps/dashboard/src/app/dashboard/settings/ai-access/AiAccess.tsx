@@ -9,7 +9,7 @@ import { AiAppsPanel } from './AiAppsPanel';
 export function AiAccess() {
   const [tokens, setTokens] = useState<AccessToken[] | null | 'error'>(null);
   return (
-    <div className="grid gap-10">
+    <div className="mt-8 grid gap-12">
       <AiAppsPanel tokens={tokens} />
       <PersonalAccessTokensPanel onTokens={setTokens} />
     </div>
