@@ -1788,7 +1788,7 @@ await traceiq.surveys.submitResponse(survey.id, [
           Store credentials as project secrets and write <Mono>{'{{SYNTHETIC_EMAIL}}'}</Mono> or{' '}
           <Mono>{'{{SYNTHETIC_PASSWORD}}'}</Mono> in a step instead of the real value. Secrets are encrypted at rest,
           filled in only while the run executes, and redacted from logs and error messages. Create one with a personal
-          access token (Settings → Personal access tokens) that has the <Mono>synthetic_monitors:write</Mono> scope:
+          access token (Settings → AI access) that has the <Mono>synthetic_monitors:write</Mono> scope:
         </P>
         <Code lang="bash">{`curl -X POST ${apiBaseUrl}/v1/dashboard/synthetic-secrets \\
   -H "Authorization: Bearer tiq_pat_..." \\
@@ -1970,10 +1970,10 @@ traceiq help logs          # flags for one command`}</Code>
         <h3 className="pt-2 text-base font-semibold text-neutral-900 dark:text-white">Log in</h3>
         <P>
           Every other command uses a personal access token. Create one in{' '}
-          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/settings">
+          <a className="font-semibold text-neutral-900 underline-offset-4 hover:underline dark:text-white" href="/dashboard/settings/ai-access">
             Settings
           </a>{' '}
-          under <Mono>Personal access tokens</Mono> with <Mono>projects:read</Mono>, <Mono>analytics:read</Mono> and{' '}
+          under <Mono>AI access</Mono> with <Mono>projects:read</Mono>, <Mono>analytics:read</Mono> and{' '}
           <Mono>errors:read</Mono>, then log in. The token is saved to <Mono>~/.traceiq/config.json</Mono>, readable only
           by you.
         </P>
@@ -2075,7 +2075,12 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
 
         <h3 className={h3}>Remote server (recommended)</h3>
         <P>
-          Nothing to install and no token to copy. Add this URL as a custom connector in your AI app:
+          Nothing to install and no token to copy. Open{' '}
+          <a className={link} href="/dashboard/settings/ai-access">
+            Settings → AI access
+          </a>{' '}
+          and click Connect on your app. Claude, Cursor and VS Code open with TraceIQ filled in; ChatGPT, Grok and Muse show
+          short steps. Or add this URL yourself:
         </P>
         <Code lang="text">{mcpUrl}</Code>
         <ol className={steps}>
@@ -2101,7 +2106,21 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
             <Mono>servers</Mono> in <Mono>.vscode/mcp.json</Mono>.
           </li>
           <li>
-            <strong>ChatGPT and other clients</strong>: add it wherever the app lets you connect a remote MCP server.
+            <strong>ChatGPT</strong>: open{' '}
+            <a className={link} href="https://chatgpt.com/plugins">
+              Plugins
+            </a>
+            , click the plus button, choose Add custom MCP server, then paste the URL and choose OAuth.
+          </li>
+          <li>
+            <strong>Grok</strong>: open{' '}
+            <a className={link} href="https://grok.com/connectors">
+              connectors
+            </a>
+            , click New Connector, choose Custom, then paste the URL.
+          </li>
+          <li>
+            <strong>Other apps</strong>: add it wherever the app lets you connect a remote MCP server.
           </li>
         </ol>
         <P>
@@ -2111,10 +2130,10 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
         <P>
           Behind the scenes the connection is a personal access token named after the app, for example{' '}
           <Mono>Claude (connected app)</Mono>. It lasts 90 days and you can revoke it any time under{' '}
-          <a className={link} href="/dashboard/settings">
+          <a className={link} href="/dashboard/settings/ai-access">
             Settings
           </a>{' '}
-          → Personal access tokens. Connecting an app needs the owner or admin role, and asks for your second factor if
+          → AI access. Connecting an app needs the owner or admin role, and asks for your second factor if
           you use two-factor authentication.
         </P>
         <P>
@@ -2125,10 +2144,10 @@ traceiq open logs --print  # print the URL instead of opening a browser`}</Code>
         <h3 className={h3}>Local server (npm)</h3>
         <P>
           Run the <Mono>traceiq-mcp-server</Mono> npm package on your machine. Create a personal access token in{' '}
-          <a className={link} href="/dashboard/settings">
+          <a className={link} href="/dashboard/settings/ai-access">
             Settings
           </a>{' '}
-          → Personal access tokens (the <Mono>MCP read-only</Mono> and <Mono>MCP full</Mono> presets pick the right
+          → AI access (the <Mono>MCP read-only</Mono> and <Mono>MCP full</Mono> presets pick the right
           scopes), then add it to your client. The dashboard shows the token once and stores only a SHA-256 hash.
         </P>
         <P>Claude Desktop config:</P>
@@ -2486,8 +2505,7 @@ app.add_middleware(ASGIMiddleware, client=traceiq)`}</Code>
 
         <h3 className="pt-2 text-base font-semibold text-neutral-900 dark:text-white">3. Upload from CI</h3>
         <P>
-          Create a personal access token with only the <Mono>sourcemaps:write</Mono> scope (Settings → Personal access
-          tokens) and store it as a CI secret. Then, after the build:
+          Create a personal access token with only the <Mono>sourcemaps:write</Mono> scope (Settings → AI access) and store it as a CI secret. Then, after the build:
         </P>
         <Code lang="yaml">{`- name: Upload source maps to TraceIQ
   run: npx traceiq-cli sourcemaps upload --release \${{ github.sha }} --dir dist --delete-after

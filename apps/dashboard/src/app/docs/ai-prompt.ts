@@ -434,7 +434,7 @@ val traceiq = TraceIQ(
 }`,
     steps: [
       'Easiest: add __API_BASE_URL__/mcp as a custom connector (Claude: Settings → Connectors), sign in to TraceIQ and click Allow access. No token needed.',
-      'Local alternative: create a personal access token (Settings → Personal access tokens) with the MCP read-only or MCP full preset.',
+      'Local alternative: create a personal access token (Settings → AI access) with the MCP read-only or MCP full preset.',
       'Add the server block above to Claude Desktop or Cursor and restart.',
       'The token value is shown once — store it in your environment.'
     ],

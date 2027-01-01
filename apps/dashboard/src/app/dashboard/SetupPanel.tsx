@@ -990,7 +990,7 @@ const NAV_ITEMS = [
   { id: 'general', label: 'General', icon: Settings02Icon },
   { id: 'integration', label: 'Integration', icon: CodeIcon },
   { id: 'security', label: 'Security', icon: SecurityLockIcon },
-  { id: 'api-access', label: 'API access', icon: Key01Icon },
+  { id: 'api-access', label: 'Access tokens', icon: Key01Icon },
   { id: 'danger', label: 'Danger zone', icon: Alert02Icon }
 ];
 

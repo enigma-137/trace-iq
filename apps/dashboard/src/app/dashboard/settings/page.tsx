@@ -1,9 +1,9 @@
+import Link from 'next/link';
 import { DashboardShell } from '../DashboardShell';
 import { SetupPanel } from '../SetupPanel';
 import { ConnectedAccountsPanel } from './ConnectedAccountsPanel';
 import { PasswordSettingsPanel } from './PasswordSettingsPanel';
-import { PersonalAccessTokensPanel } from './PersonalAccessTokensPanel';
-import { SettingsSection } from './SettingsUI';
+import { SettingsCard, SettingsSection, secondaryButton } from './SettingsUI';
 import { SettingsTabs } from './SettingsTabs';
 import { TwoFactorPanel } from './TwoFactorPanel';
 import { AccountLifecyclePanel } from './AccountLifecyclePanel';
@@ -49,7 +49,18 @@ export default async function SettingsPage({
         <SettingsSection id="email" title="Email" description="Choose what TraceIQ emails you about.">
           <EmailPreferencesPanel />
         </SettingsSection>
-        <PersonalAccessTokensPanel />
+        {/* The CLI and older emails still say "Settings → Personal access tokens". */}
+        <SettingsSection id="api-access" title="Personal access tokens">
+          <SettingsCard
+            title="Tokens are now in AI access"
+            description="Connect an AI app, or create and revoke tokens for the CLI and API."
+            actions={
+              <Link className={secondaryButton} href={`/dashboard/settings/ai-access${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`}>
+                Open AI access
+              </Link>
+            }
+          />
+        </SettingsSection>
       </SetupPanel>
     </DashboardShell>
   );

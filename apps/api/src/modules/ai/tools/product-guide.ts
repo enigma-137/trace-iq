@@ -38,12 +38,12 @@ export const PRODUCT_GUIDE: ProductGuideTopic[] = [
     keywords: ['cli', 'command line', 'terminal', 'npx', 'traceiq-cli', 'login', 'init'],
     summary: 'Run npx traceiq-cli to sign in, pick a project, write SDK config into your app and inspect logs from the terminal.',
     steps: [
-      'Create a personal access token in Settings, under Personal access tokens.',
+      'Create a personal access token in Settings, under AI access.',
       'Run npx traceiq-cli login and paste the token.',
       'Run npx traceiq-cli init inside your app to pick a project and write the SDK settings.',
       'Run npx traceiq-cli --help to see project, env and log commands.'
     ],
-    route: '/dashboard/settings',
+    route: '/dashboard/settings/ai-access',
     docs: '/docs?page=cli'
   },
   {
@@ -298,14 +298,14 @@ export const PRODUCT_GUIDE: ProductGuideTopic[] = [
   },
   {
     id: 'mcp',
-    title: 'Connect Claude, Cursor or another MCP client',
-    keywords: ['mcp', 'claude', 'cursor', 'copilot', 'ai assistant'],
-    summary: 'The TraceIQ MCP server lets AI clients read your analytics with a personal access token.',
+    title: 'Connect Claude, ChatGPT, Cursor or another AI app',
+    keywords: ['mcp', 'claude', 'chatgpt', 'grok', 'muse', 'cursor', 'vs code', 'copilot', 'ai assistant', 'connect'],
+    summary: 'Connect an AI app to TraceIQ by signing in, so it can read your analytics and, if you allow it, make changes.',
     steps: [
-      'Create a personal access token in Settings with the scopes you need.',
-      'Add the traceiq-mcp-server package to your MCP client config with that token.'
+      'Open Settings, then AI access, and click Connect on your app. Apps without a card can use the server address shown there.',
+      'Sign in to TraceIQ when the app asks, and choose whether it can make changes.'
     ],
-    route: '/dashboard/settings',
+    route: '/dashboard/settings/ai-access',
     docs: '/docs?page=mcp'
   }
 ];

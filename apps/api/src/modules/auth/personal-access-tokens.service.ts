@@ -19,12 +19,13 @@ export class PersonalAccessTokensService {
   async list(user: DashboardUser) {
     const result = await this.database.query(
       `
-        SELECT id, name, token_prefix AS "tokenPrefix", scopes, created_at AS "createdAt",
-          last_used_at AS "lastUsedAt", expires_at AS "expiresAt", revoked_at AS "revokedAt",
-          oauth_client_id AS "oauthClientId"
-        FROM personal_access_tokens
-        WHERE user_id = $1
-        ORDER BY created_at DESC
+        SELECT t.id, t.name, t.token_prefix AS "tokenPrefix", t.scopes, t.created_at AS "createdAt",
+          t.last_used_at AS "lastUsedAt", t.expires_at AS "expiresAt", t.revoked_at AS "revokedAt",
+          t.oauth_client_id AS "oauthClientId", c.redirect_uris AS "oauthRedirectUris"
+        FROM personal_access_tokens t
+        LEFT JOIN oauth_clients c ON c.id = t.oauth_client_id
+        WHERE t.user_id = $1
+        ORDER BY t.created_at DESC
       `,
       [user.id]
     );
