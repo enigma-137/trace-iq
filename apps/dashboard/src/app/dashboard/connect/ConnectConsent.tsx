@@ -170,7 +170,7 @@ export function ConnectConsent({ params, userEmail }: { params: Record<string, s
               </label>
             )}
             <p className="text-xs text-neutral-500 dark:text-slate-400">
-              The connection lasts 90 days. You can revoke it any time under Settings → Personal access tokens. After you allow it,
+              The connection lasts 90 days. You can revoke it any time under Settings → AI access. After you allow it,
               you go back to <span className="break-all font-mono">{new URL(info.redirectUri).host || info.redirectUri}</span>.
             </p>
             {actionError ? <Notice tone="error">{actionError}</Notice> : null}

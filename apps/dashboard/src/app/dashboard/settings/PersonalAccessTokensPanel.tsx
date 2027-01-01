@@ -1,14 +1,12 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { Checkbox } from '@traceiq/ui';
 import { DatePicker } from '@traceiq/ui';
 import { DashboardDialog } from '../DashboardDialog';
 import { Skeleton } from '@/components/Skeleton';
 import { HugeiconsIcon } from '@hugeicons/react';
-import BookOpen01Icon from '@hugeicons/core-free-icons/BookOpen01Icon';
 import Key01Icon from '@hugeicons/core-free-icons/Key01Icon';
 import PlusSignIcon from '@hugeicons/core-free-icons/PlusSignIcon';
 import RefreshIcon from '@hugeicons/core-free-icons/RefreshIcon';
@@ -25,21 +23,11 @@ import {
   secondaryButton
 } from './SettingsUI';
 import { retryAfterStepUp } from '@/lib/step-up';
+import { isExpired, type AccessToken } from '@/lib/ai-apps';
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
-type TokenRecord = {
-  id: string;
-  name: string;
-  tokenPrefix: string;
-  scopes: string[];
-  createdAt: string;
-  lastUsedAt: string | null;
-  expiresAt: string | null;
-  revokedAt: string | null;
-};
-
-type CreateTokenResponse = TokenRecord & {
+type CreateTokenResponse = AccessToken & {
   token: string;
 };
 
@@ -154,23 +142,45 @@ function sameScopeSet(a: string[], b: string[]) {
   return a.length === b.length && [...a].sort().join() === [...b].sort().join();
 }
 
-export function PersonalAccessTokensPanel() {
+/** `onTokens` hears about every change to the list, or 'error' when it couldn't be loaded. */
+export function PersonalAccessTokensPanel({ onTokens }: { onTokens?: (tokens: AccessToken[] | 'error') => void }) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const [tokens, setTokens] = useState<TokenRecord[]>([]);
+  const [tokens, setTokens] = useState<AccessToken[]>([]);
   const [name, setName] = useState('Claude Desktop');
   // Default to read-only MCP coverage: immediately useful for a Claude Desktop
   // or Cursor client, with no write capability until it is chosen explicitly.
   const [scopes, setScopes] = useState<string[]>(MCP_READ_SCOPES);
   const [expiresAt, setExpiresAt] = useState('');
   const [createdToken, setCreatedToken] = useState<CreateTokenResponse | null>(null);
-  const [tokenToRevoke, setTokenToRevoke] = useState<TokenRecord | null>(null);
+  const [tokenToRevoke, setTokenToRevoke] = useState<AccessToken | null>(null);
   const [status, setStatus] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRevoking, setIsRevoking] = useState(false);
 
   useEffect(() => {
     void loadTokens();
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading) onTokens?.(loadFailed ? 'error' : tokens);
+  }, [isLoading, loadFailed, tokens, onTokens]);
+
+  // Connecting an app happens in another tab or window, so look again on the way back.
+  // Quietly: no loading state, and a failed check keeps what's on screen.
+  useEffect(() => {
+    async function recheck() {
+      if (document.visibilityState !== 'visible') return;
+      const access = await getAccessToken();
+      if (!access) return;
+      const response = await fetch(`${apiBaseUrl}/v1/dashboard/personal-access-tokens`, { headers: { Authorization: `Bearer ${access}` } }).catch(() => null);
+      if (!response?.ok) return;
+      setTokens(((await response.json()) as { tokens: AccessToken[] }).tokens);
+      setLoadFailed(false);
+    }
+    window.addEventListener('focus', recheck);
+    return () => window.removeEventListener('focus', recheck);
   }, []);
 
   async function getAccessToken() {
@@ -202,14 +212,15 @@ export function PersonalAccessTokensPanel() {
   async function loadTokens() {
     setIsLoading(true);
     setStatus(null);
-    const response = await authFetch('/v1/dashboard/personal-access-tokens');
+    const response = await authFetch('/v1/dashboard/personal-access-tokens').catch(() => null);
+    setLoadFailed(!response?.ok);
     setIsLoading(false);
     if (!response) return;
     if (!response.ok) {
       setStatus({ tone: 'error', message: await readError(response) });
       return;
     }
-    const body = (await response.json()) as { tokens: TokenRecord[] };
+    const body = (await response.json()) as { tokens: AccessToken[] };
     setTokens(body.tokens);
   }
 
@@ -267,14 +278,8 @@ export function PersonalAccessTokensPanel() {
   return (
     <SettingsSection
       id="api-access"
-      title="API access"
-      description="Personal access tokens for MCP clients such as Claude Desktop or Cursor, and for direct API calls."
-      actions={
-        <Link className={secondaryButton} href="/docs?page=mcp">
-          <HugeiconsIcon icon={BookOpen01Icon} size={15} strokeWidth={1.8} />
-          MCP docs
-        </Link>
-      }
+      title="Personal access tokens"
+      description="For apps that can’t sign in, the TraceIQ CLI and direct API calls. Connected apps are listed here too, so you can revoke them."
     >
       {status ? <Notice tone={status.tone}>{status.message}</Notice> : null}
 
@@ -397,7 +402,7 @@ export function PersonalAccessTokensPanel() {
             <div className="grid place-items-center gap-2 px-5 py-12 text-center">
               <HugeiconsIcon icon={Key01Icon} size={22} strokeWidth={1.6} className="text-neutral-400 dark:text-slate-500" />
               <p className="text-sm font-medium text-neutral-900 dark:text-white">No tokens yet</p>
-              <p className="max-w-xs text-sm text-neutral-500 dark:text-slate-400">Create one to connect an MCP client to this workspace.</p>
+              <p className="max-w-xs text-sm text-neutral-500 dark:text-slate-400">Connect an app above, or create a token here.</p>
             </div>
           ) : (
             <ul className="divide-y divide-neutral-100 dark:divide-slate-800">
@@ -505,10 +510,6 @@ function CreatedTokenCard({ token }: { token: CreateTokenResponse }) {
       </div>
     </div>
   );
-}
-
-function isExpired(value: string | null) {
-  return Boolean(value && new Date(value).getTime() <= Date.now());
 }
 
 function formatDate(value: string | null) {

@@ -685,8 +685,8 @@ function PostHogCliDialog({ posthog, projectId }: { posthog: PostHogImport; proj
           Log in with a personal access token that has the <Mono>imports:write</Mono> scope.
           <HelpTip label="Where to create a personal access token">
             Create one in{' '}
-            <Link href="/dashboard/settings" className={buttonClass.link}>
-              Settings → Personal access tokens
+            <Link href="/dashboard/settings/ai-access" className={buttonClass.link}>
+              Settings → AI access
             </Link>
             .
           </HelpTip>

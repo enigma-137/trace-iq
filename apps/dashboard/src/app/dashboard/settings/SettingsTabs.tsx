@@ -10,6 +10,7 @@ import PlayCircleIcon from '@hugeicons/core-free-icons/PlayCircleIcon';
 import UserGroupIcon from '@hugeicons/core-free-icons/UserGroupIcon';
 import Coins01Icon from '@hugeicons/core-free-icons/Coins01Icon';
 import PlugSocketIcon from '@hugeicons/core-free-icons/PlugSocketIcon';
+import AiMagicIcon from '@hugeicons/core-free-icons/AiMagicIcon';
 
 const tabs = [
   { href: '/dashboard/settings', label: 'Overview', icon: Settings02Icon },
@@ -18,6 +19,7 @@ const tabs = [
   { href: '/dashboard/settings/replay', label: 'Session Replay', icon: PlayCircleIcon },
   { href: '/dashboard/settings/revenue', label: 'Revenue', icon: Coins01Icon },
   { href: '/dashboard/settings/integrations', label: 'Integrations', icon: PlugSocketIcon },
+  { href: '/dashboard/settings/ai-access', label: 'AI access', icon: AiMagicIcon },
   { href: '/dashboard/settings/team', label: 'Team', icon: UserGroupIcon }
 ];
 

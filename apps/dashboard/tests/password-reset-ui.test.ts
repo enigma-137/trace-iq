@@ -44,7 +44,7 @@ describe('Password reset and recovery UI', () => {
     expect(settingsPageSource).toContain('PasswordSettingsPanel');
     const twoFactorIndex = settingsPageSource.indexOf('<TwoFactorPanel />');
     const passwordPanelIndex = settingsPageSource.indexOf('<PasswordSettingsPanel');
-    const patIndex = settingsPageSource.indexOf('<PersonalAccessTokensPanel />');
+    const patIndex = settingsPageSource.indexOf('id="api-access"');
 
     expect(twoFactorIndex).toBeGreaterThan(-1);
     expect(passwordPanelIndex).toBeGreaterThan(twoFactorIndex);
