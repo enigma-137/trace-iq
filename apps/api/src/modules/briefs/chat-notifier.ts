@@ -11,6 +11,7 @@ import {
 import { DiscordClient } from './discord.client';
 import { SlackClient } from './slack.client';
 import { TelegramClient } from './telegram.client';
+import { WhatsAppSender } from './whatsapp.sender';
 
 export interface ChatChannelOption {
   [column: string]: unknown;
@@ -52,13 +53,14 @@ export class ChatNotifier {
     private readonly database: DatabaseService,
     private readonly telegram: TelegramClient,
     private readonly slack: SlackClient,
-    private readonly discord: DiscordClient
+    private readonly discord: DiscordClient,
+    private readonly whatsapp: WhatsAppSender
   ) {}
 
   /** The project's connected chats, for the alert form. The webhook URL is never selected. */
   async listForProject(projectId: string): Promise<ChatChannelOption[]> {
     const result = await this.database.query<ChatChannelOption>(
-      `SELECT id, kind, COALESCE(chat_name, CASE kind WHEN 'slack' THEN 'Slack channel' WHEN 'discord' THEN 'Discord channel' ELSE 'Telegram chat' END) AS name, enabled
+      `SELECT id, kind, COALESCE(chat_name, CASE kind WHEN 'slack' THEN 'Slack channel' WHEN 'discord' THEN 'Discord channel' WHEN 'whatsapp' THEN 'WhatsApp chat' ELSE 'Telegram chat' END) AS name, enabled
        FROM brief_channels WHERE project_id = $1 ORDER BY created_at`,
       [projectId]
     );
@@ -99,13 +101,13 @@ export class ChatNotifier {
         deliveries.push({ channelId: id, kind: 'chat', name: 'Removed channel', status: 'failed', error: 'This channel was disconnected.' });
         continue;
       }
-      deliveries.push(await this.sendOne(channel, alert));
+      deliveries.push(await this.sendOne(projectId, channel, alert));
     }
     return deliveries;
   }
 
-  private async sendOne(channel: ChannelRow, alert: ChatAlert): Promise<ChatDelivery> {
-    const name = channel.chatName ?? (channel.kind === 'telegram' ? 'Telegram chat' : `${CHAT_SERVICE_NAMES[channel.kind]} channel`);
+  private async sendOne(projectId: string, channel: ChannelRow, alert: ChatAlert): Promise<ChatDelivery> {
+    const name = channel.chatName ?? `${CHAT_SERVICE_NAMES[channel.kind]} ${channel.kind === 'telegram' || channel.kind === 'whatsapp' ? 'chat' : 'channel'}`;
     const base = { channelId: channel.id, kind: channel.kind, name };
     if (!channel.enabled) return { ...base, status: 'skipped', error: 'The channel is paused. Turn it on in Alerts → Daily brief.' };
 
@@ -114,6 +116,9 @@ export class ChatNotifier {
         if (!this.telegram.isConfigured) return { ...base, status: 'failed', error: 'The Telegram bot is not set up on this server.' };
         const result = await this.telegram.sendMessage(channel.chatId, buildTelegramAlertMessage(alert));
         return this.outcome(channel, base, result);
+      }
+      if (channel.kind === 'whatsapp') {
+        return this.outcome(channel, base, await this.whatsapp.sendAlert(projectId, channel.chatId, alert));
       }
       if (!channel.webhookUrl) return { ...base, status: 'failed', error: `This ${CHAT_SERVICE_NAMES[channel.kind]} channel has no webhook. Connect it again.` };
       const result =

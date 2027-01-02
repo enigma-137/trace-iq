@@ -130,6 +130,8 @@ describe('asking a question in Telegram', () => {
       telegram as never,
       { isConfigured: true } as never,
       { isConfigured: false } as never,
+      { isConfigured: false } as never,
+      {} as never,
       { getSnapshot: vi.fn().mockResolvedValue({ plan: 'pro' }) } as never,
       withAsk ? (ask as never) : undefined
     );

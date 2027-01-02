@@ -2,14 +2,16 @@ import { request } from './client.js';
 import { shapeResponse } from './shape.js';
 import { JsonObject, JsonValue, Tool } from './types.js';
 
-/** Tools for the Telegram chats, and Slack and Discord channels, that alerts and the daily brief go to. */
+/** Tools for the Telegram and WhatsApp chats, and Slack and Discord channels, that alerts and the daily brief go to. */
 
-export const CHAT_SERVICES: Record<string, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord' };
+export const CHAT_SERVICES: Record<string, string> = { telegram: 'Telegram', whatsapp: 'WhatsApp', slack: 'Slack', discord: 'Discord' };
 
 const channelPath = (args: JsonObject) => `/v1/dashboard/briefs/channels/${encodeURIComponent(args.channelId as string)}`;
 
 const NEXT_STEP: Record<string, string> = {
   telegram: 'Give the user "url" to connect a private chat, or "groupUrl" for a group, and ask them to press Start in Telegram.',
+  whatsapp:
+    'Give the user "url" to open. WhatsApp opens with a message already typed, and sending it connects that chat and agrees to get alerts and briefs there.',
   slack: 'Give the user "url" to open in a browser, where they pick the Slack channel and approve it.',
   discord: 'Give the user "url" to open in a browser, where they pick the Discord channel and approve it. They need the Manage Webhooks permission on that server.'
 };
@@ -43,7 +45,7 @@ export const chatTools: Tool[] = [
     name: 'list_chat_channels',
     title: 'List chat channels',
     description:
-      'The Telegram chats, and Slack and Discord channels, connected to a project: whether each is on, when its brief is sent, ' +
+      'The Telegram and WhatsApp chats, and Slack and Discord channels, connected to a project: whether each is on, when its brief is sent, ' +
       'and its last error. Also says which services this TraceIQ server supports ("configured"). A paused channel ' +
       '(enabled: false) gets neither the brief nor any alert.',
     requiredScopes: ['analytics:read'],
@@ -61,7 +63,7 @@ export const chatTools: Tool[] = [
     name: 'connect_chat_channel',
     title: 'Connect a chat channel',
     description:
-      'Get a one-time link that connects a Telegram chat, or a Slack or Discord channel, to a project. Nothing is connected until ' +
+      'Get a one-time link that connects a Telegram or WhatsApp chat, or a Slack or Discord channel, to a project. Nothing is connected until ' +
       'the user opens the link and approves it, so give it to them and do not open it yourself. It expires in 15 minutes. ' +
       'Once connected, the channel gets the project’s regular brief and can be used for alerts. Check with list_chat_channels.',
     requiredScopes: ['analytics:write'],

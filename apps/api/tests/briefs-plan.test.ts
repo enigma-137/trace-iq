@@ -125,7 +125,7 @@ describe('plan decides the cadence', () => {
       if (/FROM projects WHERE id/.test(text)) return { rows: [{ id: 'proj_1', name: 'Nuwell', organizationId: 'org_1' }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
-    return { db, service: new BriefsService(db as never, projects as never, insights as never, telegram as never, slack as never, { isConfigured: false } as never, entitlements as never) };
+    return { db, service: new BriefsService(db as never, projects as never, insights as never, telegram as never, slack as never, { isConfigured: false } as never, { isConfigured: false } as never, {} as never, entitlements as never) };
   }
 
   it('sends nothing to a Free project on a Tuesday, and does not use up the day', async () => {

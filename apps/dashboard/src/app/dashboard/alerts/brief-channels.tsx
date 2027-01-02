@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import { readApiError } from '@/lib/api-error';
 import { toast } from '@/lib/toast';
-import { ChatLogo, TelegramLogo } from '@/components/BrandLogos';
+import { ChatLogo } from '@/components/BrandLogos';
 import { CHAT_SERVICE_NAMES, type ChatKind } from '@/lib/chat-services';
 import { SettingsCard, SettingsRow, StatusPill, Switch, dangerButton, inputClass, primaryButton, secondaryButton } from '../settings/SettingsUI';
 
 /**
- * The daily brief's Telegram, Slack and Discord chats, shared by the Alerts page (Daily brief tab)
+ * The daily brief's Telegram, WhatsApp, Slack and Discord chats, shared by the Alerts page (Daily brief tab)
  * and Settings → Integrations, so both connect, edit and disconnect the same way.
  */
 
@@ -18,7 +18,9 @@ const POLL_MS = 3000;
 const POLL_LIMIT_MS = 15 * 60 * 1000;
 
 /** Services connected by picking a channel on their own site, which then sends the person back. */
-type InstallKind = Exclude<ChatKind, 'telegram'>;
+type InstallKind = Exclude<ChatKind, LinkKind>;
+/** Services connected by opening a chat with our number or bot, from a one-time link. */
+type LinkKind = 'telegram' | 'whatsapp';
 /** Where Slack or Discord sends the person back to after they pick a channel. */
 export type InstallReturnPage = 'alerts' | 'integrations';
 
@@ -39,14 +41,18 @@ export interface BriefOverview {
   slack: { configured: boolean };
   /** Absent from an older API. */
   discord?: { configured: boolean };
+  /** Absent from an older API. */
+  whatsapp?: { configured: boolean };
   /** Weekly on the Free plan (Mondays, last 7 days), daily on Pro. Absent from an older API. */
   cadence?: 'daily' | 'weekly';
   channels: BriefChannel[];
 }
 
-export interface TelegramLink {
+export interface ChatLink {
+  kind: LinkKind;
   url: string;
-  groupUrl: string;
+  /** Telegram only: adds the bot to a group instead. */
+  groupUrl?: string;
   expiresAt: string;
 }
 
@@ -103,10 +109,10 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const [status, setStatus] = useState<BriefOverview>();
   const [message, setMessage] = useState('');
-  const [link, setLink] = useState<TelegramLink | null>(null);
+  const [link, setLink] = useState<ChatLink | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const pollUntil = useRef(0);
-  const telegramCount = useRef(0);
+  const chatCount = useRef(0);
 
   const request = useCallback(
     async (path: string, init?: RequestInit) => {
@@ -136,7 +142,7 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
     void load();
   }, [load]);
 
-  // After a Telegram link is made, check every few seconds for the chat to appear.
+  // After a Telegram or WhatsApp link is made, check every few seconds for the chat to appear.
   useEffect(() => {
     if (!link) return;
     pollUntil.current = Date.now() + POLL_LIMIT_MS;
@@ -147,11 +153,11 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
         return;
       }
       const next = (await request(overviewPath).catch(() => null)) as BriefOverview | null;
-      if (next && next.channels.filter((channel) => channel.kind === 'telegram').length > telegramCount.current) {
+      if (next && next.channels.filter((channel) => channel.kind === link.kind).length > chatCount.current) {
         window.clearInterval(timer);
         setStatus(next);
         setLink(null);
-        toast.success('Your first brief is on its way.', { title: 'Telegram connected' });
+        toast.success('Your first brief is on its way.', { title: `${CHAT_SERVICE_NAMES[link.kind]} connected` });
       }
     }, POLL_MS);
     return () => window.clearInterval(timer);
@@ -171,18 +177,18 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
     }
   }
 
-  async function connectTelegram() {
-    telegramCount.current = status?.channels.filter((channel) => channel.kind === 'telegram').length ?? 0;
+  async function connectChat(kind: LinkKind) {
+    chatCount.current = status?.channels.filter((channel) => channel.kind === kind).length ?? 0;
     const created = await run(
-      'connect-telegram',
+      `connect-${kind}`,
       () =>
-        request('/v1/dashboard/briefs/telegram/link', {
+        request(`/v1/dashboard/briefs/${kind}/link`, {
           method: 'POST',
           body: JSON.stringify({ projectId: status?.project.id ?? projectId, timezone: browserTimezone() })
-        }) as Promise<TelegramLink>,
-      'Could not start the Telegram connection'
+        }) as Promise<Omit<ChatLink, 'kind'>>,
+      `Could not start the ${CHAT_SERVICE_NAMES[kind]} connection`
     );
-    if (created) setLink(created);
+    if (created) setLink({ ...created, kind });
   }
 
   async function connectChannel(kind: InstallKind) {
@@ -219,7 +225,7 @@ export function useBriefChannels(projectId: string | undefined, { returnTo = 'al
     if (removed) setStatus((current) => current && { ...current, channels: current.channels.filter((item) => item.id !== channel.id) });
   }
 
-  return { status, message, link, busy, load, connectTelegram, connectChannel, update, sendNow, disconnect };
+  return { status, message, link, busy, load, connectChat, connectChannel, update, sendNow, disconnect };
 }
 
 export type BriefChannels = ReturnType<typeof useBriefChannels>;
@@ -286,9 +292,9 @@ function ChannelRows({ briefs, channels }: { briefs: BriefChannels; channels: Br
   );
 }
 
-/** The Telegram, Slack or Discord card: connect button, the Telegram link while waiting, and each chat's settings. */
+/** One service's card: connect button, the Telegram or WhatsApp link while waiting, and each chat's settings. */
 export function BriefChannelCard({ kind, briefs }: { kind: ChatKind; briefs: BriefChannels }) {
-  const { status, busy, link, connectTelegram, connectChannel } = briefs;
+  const { status, busy, link, connectChat, connectChannel } = briefs;
   if (!status) return null;
   const channels = status.channels.filter((channel) => channel.kind === kind);
   const connected = channels.length > 0;
@@ -296,13 +302,16 @@ export function BriefChannelCard({ kind, briefs }: { kind: ChatKind; briefs: Bri
     <StatusPill tone={connected ? 'success' : 'neutral'}>{connected ? 'Connected' : 'Not connected'}</StatusPill>
   );
 
-  if (kind === 'telegram') {
+  if (kind === 'telegram' || kind === 'whatsapp') {
+    const name = CHAT_SERVICE_NAMES[kind];
+    const ready = status[kind]?.configured ?? false;
+    const waiting = link?.kind === kind ? link : null;
     return (
       <SettingsCard
-        iconNode={<TelegramLogo size={20} />}
+        iconNode={<ChatLogo kind={kind} size={20} />}
         title={
           <span className="flex flex-wrap items-center gap-2">
-            Telegram
+            {name}
             {pill}
           </span>
         }
@@ -312,38 +321,50 @@ export function BriefChannelCard({ kind, briefs }: { kind: ChatKind; briefs: Bri
             : 'Connect a chat and the first brief arrives straight away, so you can see what to expect.'
         }
         actions={
-          status.telegram.configured ? (
+          ready ? (
             <button
               type="button"
               className={connected ? secondaryButton : primaryButton}
-              onClick={connectTelegram}
-              disabled={busy === 'connect-telegram' || Boolean(link)}
+              onClick={() => connectChat(kind)}
+              disabled={busy === `connect-${kind}` || Boolean(link)}
             >
-              {busy === 'connect-telegram' ? 'Preparing…' : connected ? 'Add another chat' : 'Connect Telegram'}
+              {busy === `connect-${kind}` ? 'Preparing…' : connected ? 'Add another chat' : `Connect ${name}`}
             </button>
           ) : null
         }
       >
-        {!status.telegram.configured ? (
+        {!ready ? (
           <p className="border-t border-neutral-100 px-5 py-4 text-sm text-neutral-500 dark:border-slate-800 dark:text-slate-400">
-            Telegram is not set up on this TraceIQ server yet.
+            {name} is not set up on this TraceIQ server yet.
           </p>
         ) : null}
-        {link ? (
+        {waiting ? (
           <div className="border-t border-neutral-100 px-5 py-4 dark:border-slate-800">
-            <p className="text-sm font-medium text-neutral-900 dark:text-white">1. Open Telegram and tap Start</p>
+            <p className="text-sm font-medium text-neutral-900 dark:text-white">
+              {kind === 'telegram' ? '1. Open Telegram and tap Start' : '1. Open WhatsApp and send the message that is already typed'}
+            </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <a className={primaryButton} href={link.url} target="_blank" rel="noreferrer">
-                Open Telegram
+              <a className={primaryButton} href={waiting.url} target="_blank" rel="noreferrer">
+                Open {name}
               </a>
-              <a className={secondaryButton} href={link.groupUrl} target="_blank" rel="noreferrer">
-                Add to a group instead
-              </a>
+              {waiting.groupUrl ? (
+                <a className={secondaryButton} href={waiting.groupUrl} target="_blank" rel="noreferrer">
+                  Add to a group instead
+                </a>
+              ) : null}
             </div>
             <p className="mt-3 text-sm text-neutral-500 dark:text-slate-400" role="status">
-              2. Waiting for you to tap Start in {status.telegram.botUsername ? `@${status.telegram.botUsername}` : 'the bot'}. This page updates by
-              itself. The link works once and expires in 15 minutes.
+              2. Waiting for you to{' '}
+              {kind === 'telegram'
+                ? `tap Start in ${status.telegram.botUsername ? `@${status.telegram.botUsername}` : 'the bot'}`
+                : 'send the message'}
+              . This page updates by itself. The link works once and expires in 15 minutes.
             </p>
+            {kind === 'whatsapp' ? (
+              <p className="mt-2 text-sm text-neutral-500 dark:text-slate-400">
+                By sending it you agree to get TraceIQ alerts and briefs for {status.project.name} on WhatsApp. Reply STOP there any time to end them.
+              </p>
+            ) : null}
           </div>
         ) : null}
         <ChannelRows briefs={briefs} channels={channels} />

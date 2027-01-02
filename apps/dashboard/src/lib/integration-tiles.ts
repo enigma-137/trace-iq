@@ -23,7 +23,7 @@ export function returningIntegration(params: URLSearchParams): IntegrationKey | 
   if (params.has('discord')) return 'discord';
   // Plain links that open a card, e.g. "install the GitHub App first" from the Setup Wizard.
   const open = params.get('open');
-  if (open === 'github' || open === 'linear' || open === 'slack' || open === 'discord' || open === 'telegram') return open;
+  if (open === 'github' || open === 'linear' || open === 'slack' || open === 'discord' || open === 'telegram' || open === 'whatsapp') return open;
   return null;
 }
 
@@ -57,7 +57,7 @@ export function linearTile(status: LinearStatusResponse): TileState {
 }
 
 export function briefTile(kind: ChatKind, configured: boolean, chats: number): TileState {
-  const noun = kind === 'telegram' ? 'chat' : 'channel';
+  const noun = kind === 'telegram' || kind === 'whatsapp' ? 'chat' : 'channel';
   if (chats > 0) return { pill: { tone: 'success', text: `${chats} ${noun}${chats === 1 ? '' : 's'}` }, connected: true, available: true };
   if (!configured) {
     return { pill: { tone: 'neutral', text: 'Not available' }, detail: 'Not set up on this TraceIQ server yet.', connected: false, available: false };

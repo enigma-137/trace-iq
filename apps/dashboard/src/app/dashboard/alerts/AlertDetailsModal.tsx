@@ -35,7 +35,7 @@ import { DashboardDialog } from '../DashboardDialog';
 
 /** The small mark for a destination: the service's logo, or a neutral icon. */
 export function DestinationIcon({ kind, size = 16 }: { kind: DestinationKind; size?: number }) {
-  if (kind === 'telegram' || kind === 'slack' || kind === 'discord') return <ChatLogo kind={kind} size={size} />;
+  if (kind === 'telegram' || kind === 'slack' || kind === 'discord' || kind === 'whatsapp') return <ChatLogo kind={kind} size={size} />;
   const icon = kind === 'email' ? Mail01Icon : kind === 'group' ? UserGroupIcon : kind === 'chat' ? BubbleChatIcon : WebhookIcon;
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} className="text-neutral-500 dark:text-slate-400" />;
 }

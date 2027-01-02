@@ -5,8 +5,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { TodayStoryFacts } from '../insights/insights.service';
 
 /** The chat services a project can connect for its brief and alerts. */
-export type ChatKind = 'telegram' | 'slack' | 'discord';
-export const CHAT_SERVICE_NAMES: Record<ChatKind, string> = { telegram: 'Telegram', slack: 'Slack', discord: 'Discord' };
+export type ChatKind = 'telegram' | 'slack' | 'discord' | 'whatsapp';
+export const CHAT_SERVICE_NAMES: Record<ChatKind, string> = {
+  telegram: 'Telegram',
+  slack: 'Slack',
+  discord: 'Discord',
+  whatsapp: 'WhatsApp'
+};
 
 export const DEFAULT_SEND_HOUR = 8;
 export const DEFAULT_TIMEZONE = 'UTC';
@@ -345,4 +350,33 @@ export function buildDiscordAlertMessage(alert: ChatAlert): string {
   return fitDiscord(alert.message, (message) =>
     [`**Alert: ${escapeDiscord(clipText(alert.name, DISCORD_MAX_NAME))}**`, escapeDiscord(message), '', `[Open in TraceIQ](${alert.alertUrl})`].join('\n')
   );
+}
+
+/**
+ * One value for a WhatsApp template. WhatsApp refuses line breaks, tabs, runs of spaces and empty
+ * values, and a whole message over 1,024 characters.
+ */
+function templateValue(value: string, max: number): string {
+  return clipText(value.replace(/\s+/g, ' ').trim(), max) || '-';
+}
+
+/** The alert template's values: {{1}} the alert's name, {{2}} what happened. */
+export function whatsAppAlertValues(alert: ChatAlert): string[] {
+  return [templateValue(alert.name, 100), templateValue(alert.message, 700)];
+}
+
+/** The brief template's values: {{1}} daily or weekly, {{2}} the project, {{3}} the brief on one line. */
+export function whatsAppBriefValues(input: BriefInput): string[] {
+  const { facts, revenue } = input;
+  const cadence = input.cadence ?? 'daily';
+  const parts = [templateValue(input.narrative, 400)];
+  const stats = statsLine(input.narrative, facts);
+  if (stats) parts.push(`${stats}.`);
+  if (revenue) {
+    const failed = revenue.failed > 0 ? ` · ${revenue.failed.toLocaleString('en')} failed` : '';
+    parts.push(`Revenue: ${formatMoney(revenue.total, revenue.currency)} · ${revenue.transactions.toLocaleString('en')} paid${failed}.`);
+  }
+  const action = suggestAction(facts, revenue, cadence);
+  if (action) parts.push(`Look at this: ${action}`);
+  return [periodLabel(cadence), templateValue(input.projectName, 100), templateValue(parts.join(' '), 700)];
 }

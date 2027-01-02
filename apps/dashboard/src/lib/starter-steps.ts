@@ -53,7 +53,7 @@ export function buildStarterSteps(steps: OnboardingSteps, projectId: string, pro
     {
       id: 'brief',
       title: 'Get the daily brief in a chat',
-      description: 'A short summary of what changed, in Telegram, Slack or Discord, where you already read things.',
+      description: 'A short summary of what changed, in Telegram, WhatsApp, Slack or Discord, where you already read things.',
       done: steps.briefChannel,
       href: '/dashboard/alerts?tab=brief',
       cta: 'Connect a chat'

@@ -54,7 +54,7 @@ type AlertRow = {
   webhook_url: string | null;
   email_recipients: string[] | null;
   notification_group_ids: string[] | null;
-  /** Telegram chats, Slack and Discord channels connected for the daily brief (brief_channels ids). */
+  /** Telegram and WhatsApp chats, and Slack and Discord channels, connected for the daily brief (brief_channels ids). */
   chat_channel_ids: string[] | null;
   enabled: boolean;
   last_status: string;
@@ -245,11 +245,11 @@ export class AlertsService implements OnModuleInit, OnModuleDestroy {
       : [];
     const chatChannelIds = await this.chat.idsInProject(project.id, requestedChatIds);
     if (chatChannelIds.length !== requestedChatIds.length) {
-      throw new BadRequestException('One of the chosen Telegram, Slack or Discord channels is not connected to this project.');
+      throw new BadRequestException('One of the chosen Telegram, WhatsApp, Slack or Discord chats is not connected to this project.');
     }
 
     if (!webhookUrl && emailRecipients.length === 0 && notificationGroupIds.length === 0 && chatChannelIds.length === 0) {
-      throw new BadRequestException('Pick at least one notification channel (email, a webhook, or a connected Telegram, Slack or Discord channel).');
+      throw new BadRequestException('Pick at least one notification channel (email, a webhook, or a connected Telegram, WhatsApp, Slack or Discord chat).');
     }
 
     // Resolve the members of each chosen group now and persist the flat list so the alert

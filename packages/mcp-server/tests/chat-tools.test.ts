@@ -37,6 +37,13 @@ describe('chat channel tools', () => {
     expect(result.nextStep).toContain('Manage Webhooks');
   });
 
+  it('connects WhatsApp with a link the user sends a message from', async () => {
+    const { calls } = stubApi(() => ({ status: 201, body: { url: 'https://wa.me/2348000000000?text=connect%20abc' } }));
+    const result = await call('connect_chat_channel', { service: 'whatsapp' });
+    expect(calls).toEqual(['POST /v1/dashboard/briefs/whatsapp/link']);
+    expect(result.nextStep).toContain('already typed');
+  });
+
   it('refuses a service TraceIQ does not support', async () => {
     const { calls } = stubApi(() => ({ body: {} }));
     await expect(call('connect_chat_channel', { service: 'teams' })).rejects.toThrow('"service" must be one of');

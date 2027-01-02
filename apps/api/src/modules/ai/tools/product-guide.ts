@@ -79,12 +79,12 @@ export const PRODUCT_GUIDE: ProductGuideTopic[] = [
   {
     id: 'alerts',
     title: 'Set up an alert',
-    keywords: ['alert', 'notify', 'notification', 'slack', 'discord', 'email', 'threshold', 'spike', 'drop', 'paging', 'on-call'],
-    summary: 'Alerts watch an event metric and notify by email, notification group, a connected Telegram, Slack or Discord channel, or webhook (any HTTPS URL) when it crosses a threshold or changes sharply.',
+    keywords: ['alert', 'notify', 'notification', 'slack', 'discord', 'whatsapp', 'email', 'threshold', 'spike', 'drop', 'paging', 'on-call'],
+    summary: 'Alerts watch an event metric and notify by email, notification group, a connected Telegram, WhatsApp, Slack or Discord chat, or webhook (any HTTPS URL) when it crosses a threshold or changes sharply.',
     steps: [
       'Go to Alerts and click New alert.',
       'Pick the event and measure, a time window, and a condition: above, below, drops by % or spikes by %.',
-      'Add at least one destination: email recipients, a notification group, a webhook URL, or a Telegram, Slack or Discord channel connected under Alerts → Daily brief.',
+      'Add at least one destination: email recipients, a notification group, a webhook URL, or a Telegram, WhatsApp, Slack or Discord chat connected under Alerts → Daily brief.',
       'Save, then use Test on the alert to send a test notification.',
       'Firing alerts show at the top of the Alerts page with the last value and delivery results.'
     ],

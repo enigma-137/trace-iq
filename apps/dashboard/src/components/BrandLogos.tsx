@@ -1,4 +1,4 @@
-import { siDiscord } from 'simple-icons';
+import { siDiscord, siWhatsapp } from 'simple-icons';
 import type { ChatKind } from '@/lib/chat-services';
 
 // Official logos for the services TraceIQ sends the daily brief and alerts to. Shown only to
@@ -28,9 +28,18 @@ export function DiscordLogo({ size = 20, className }: LogoProps) {
   );
 }
 
+export function WhatsAppLogo({ size = 20, className }: LogoProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+      <path d={siWhatsapp.path} fill={`#${siWhatsapp.hex}`} />
+    </svg>
+  );
+}
+
 /** The logo of a connected chat's service. */
 export function ChatLogo({ kind, ...props }: LogoProps & { kind: ChatKind }) {
   if (kind === 'discord') return <DiscordLogo {...props} />;
+  if (kind === 'whatsapp') return <WhatsAppLogo {...props} />;
   return kind === 'slack' ? <SlackLogo {...props} /> : <TelegramLogo {...props} />;
 }
 

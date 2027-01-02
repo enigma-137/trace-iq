@@ -35,6 +35,9 @@ import { DiscordClient } from './discord.client';
 import { SlackClient } from './slack.client';
 import { MAX_QUESTION_LENGTH, askFailureMessage, clipAnswer, markdownToTelegramHtml } from './telegram-ask.util';
 import { TelegramClient, TelegramSendResult } from './telegram.client';
+import { WHATSAPP_UNDELIVERABLE, WhatsAppClient } from './whatsapp.client';
+import { WhatsAppSender } from './whatsapp.sender';
+import { WhatsAppInbound, readWhatsAppWebhook, whatsAppChatName } from './whatsapp-webhook.util';
 
 export interface BriefChannel {
   [column: string]: unknown;
@@ -48,6 +51,8 @@ export interface BriefChannel {
   timezone: string;
   lastSentOn: string | null;
   lastError: string | null;
+  /** When the person replied STOP on WhatsApp. Only they can turn it back on. */
+  optedOutAt?: string | null;
   /** Who connected the chat; only selected where a chat's questions need an account to run as. */
   createdByUserId?: string | null;
 }
@@ -81,6 +86,11 @@ const ASK_THREAD_TTL_MS = 30 * 60_000;
 const ASK_THREAD_MAX_ENTRIES = 500;
 const TYPING_REFRESH_MS = 4_500;
 
+/** Anyone can message our WhatsApp number, and replies cost money past a free amount, so each person gets a few an hour. */
+const WHATSAPP_REPLIES_PER_HOUR = 10;
+const WHATSAPP_MAX_TRACKED = 2_000;
+const OPTED_OUT = 'The person replied STOP on WhatsApp. Only they can turn this back on, by replying START.';
+
 const PERIOD_BUTTONS: Array<Array<{ text: string; callback_data: string }>> = [
   [
     { text: 'Daily', callback_data: 'brief:daily' },
@@ -94,7 +104,7 @@ const PERIOD_BUTTONS: Array<Array<{ text: string; callback_data: string }>> = [
 
 const CHANNEL_COLUMNS = `
   id, project_id AS "projectId", kind, chat_id AS "chatId", chat_name AS "chatName", enabled,
-  send_hour AS "sendHour", timezone, last_sent_on::text AS "lastSentOn", last_error AS "lastError"`;
+  send_hour AS "sendHour", timezone, last_sent_on::text AS "lastSentOn", last_error AS "lastError", opted_out_at AS "optedOutAt"`;
 
 const dashboardUrl = () => (process.env.DASHBOARD_URL ?? 'https://traceiq.run').replace(/\/+$/, '');
 
@@ -146,6 +156,8 @@ export class BriefsService {
     private readonly telegram: TelegramClient,
     private readonly slack: SlackClient,
     private readonly discord: DiscordClient,
+    private readonly whatsapp: WhatsAppClient,
+    private readonly whatsappSender: WhatsAppSender,
     private readonly entitlements: EntitlementService,
     @Optional() private readonly ask?: AskService
   ) {}
@@ -155,7 +167,7 @@ export class BriefsService {
   private readonly askThreads = new Map<string, { conversationId: string; projectId: string; expiresAt: number }>();
   private readonly askTasks = new Set<Promise<void>>();
 
-  /** Resolves when every in-flight Ask has finished. For tests and shutdown. */
+  /** Resolves when every in-flight Ask, and first WhatsApp brief, has finished. For tests and shutdown. */
   async waitForAsks(): Promise<void> {
     await Promise.all([...this.askTasks]);
   }
@@ -202,6 +214,7 @@ export class BriefsService {
       },
       slack: { configured: this.slack.isConfigured },
       discord: { configured: this.discord.isConfigured },
+      whatsapp: { configured: this.whatsapp.isConfigured },
       // 'weekly' on the Free plan (Mondays, last 7 days); 'daily' on Pro.
       cadence: await this.cadenceFor(project.id),
       channels: channels.rows
@@ -334,6 +347,16 @@ export class BriefsService {
     };
   }
 
+  /** A one-time link that opens WhatsApp with a message to our number; sending it connects the chat. */
+  async createWhatsAppLink(user: DashboardUser, projectId?: string, timezone?: unknown) {
+    if (!this.whatsapp.isConfigured) {
+      throw new ServiceUnavailableException('WhatsApp is not set up on this TraceIQ server.');
+    }
+    const project = await this.projects.requireWritableProject(user, projectId);
+    const { code, expiresAt } = await this.storeLinkCode(user.id, project.id, 'whatsapp', timezone);
+    return { url: this.whatsapp.chatUrl(`connect ${code}`), expiresAt };
+  }
+
   /** Stores a one-time code (only its hash) that ties a chat, Slack or Discord install to this user and project. */
   private async storeLinkCode(userId: string, projectId: string, kind: ChatKind, timezone: unknown) {
     const zone = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
@@ -370,6 +393,7 @@ export class BriefsService {
     const next = { enabled: channel.enabled, sendHour: channel.sendHour, timezone: channel.timezone };
     if (patch.enabled !== undefined) {
       if (typeof patch.enabled !== 'boolean') throw new BadRequestException('enabled must be true or false.');
+      if (patch.enabled && channel.optedOutAt) throw new BadRequestException(OPTED_OUT);
       next.enabled = patch.enabled;
     }
     if (patch.sendHour !== undefined) {
@@ -407,6 +431,7 @@ export class BriefsService {
   async sendTest(user: DashboardUser, channelId: string) {
     const channel = await this.requireChannel(channelId);
     await this.projects.requireWritableProject(user, channel.projectId);
+    if (channel.optedOutAt) throw new BadRequestException(OPTED_OUT);
     const result = await this.sendBrief(channel, { force: true });
     if (result !== 'quiet' && !result.ok) {
       throw new BadRequestException(result.description ?? `${CHAT_SERVICE_NAMES[channel.kind]} did not accept the message.`);
@@ -482,13 +507,14 @@ export class BriefsService {
   /** Called every minute: sends the brief to every channel whose local send time has come. */
   async sendDueBriefs(now = new Date()): Promise<number> {
     const channels = await this.database.query<BriefChannel>(
-      `SELECT ${CHANNEL_COLUMNS} FROM brief_channels WHERE enabled AND kind IN ('telegram', 'slack', 'discord')`
+      `SELECT ${CHANNEL_COLUMNS} FROM brief_channels WHERE enabled AND kind IN ('telegram', 'slack', 'discord', 'whatsapp')`
     );
 
     let sent = 0;
     for (const channel of channels.rows) {
-      // Telegram needs the bot token on this server; a Slack or Discord channel carries its own webhook.
+      // Telegram and WhatsApp need this server's own account; a Slack or Discord channel carries its own webhook.
       if (channel.kind === 'telegram' && !this.telegram.isConfigured) continue;
+      if (channel.kind === 'whatsapp' && !this.whatsapp.isConfigured) continue;
       // Cheap check first (hour reached, not sent today); only then look up the plan.
       if (!isBriefDue(channel, now).due) continue;
       const cadence = await this.cadenceFor(channel.projectId);
@@ -507,6 +533,8 @@ export class BriefsService {
       if (result === 'quiet') continue;
       if (result.ok) {
         sent += 1;
+        // An earlier failure no longer applies, and the dashboard would keep showing it.
+        if (channel.lastError) await this.database.query(`UPDATE brief_channels SET last_error = NULL WHERE id = $1`, [channel.id]);
         continue;
       }
       await this.recordFailure(channel, localDate, result);
@@ -532,17 +560,7 @@ export class BriefsService {
 
     const project = await this.database.query<{ name: string }>(`SELECT name FROM projects WHERE id = $1`, [link.projectId]);
     const projectName = project.rows[0]?.name ?? 'your project';
-    const today = localDateAndHour(new Date(), link.timezone).date;
-
-    const saved = await this.database.query<BriefChannel>(
-      `INSERT INTO brief_channels (id, project_id, kind, chat_id, chat_name, send_hour, timezone, created_by_user_id, last_sent_on)
-       VALUES ($1, $2, 'telegram', $3, $4, $5, $6, $7, $8::date)
-       ON CONFLICT (project_id, kind, chat_id)
-       DO UPDATE SET enabled = true, chat_name = EXCLUDED.chat_name, last_error = NULL, updated_at = now()
-       RETURNING ${CHANNEL_COLUMNS}`,
-      [`brc_${randomUUID().replace(/-/g, '')}`, link.projectId, chatId, chatName, DEFAULT_SEND_HOUR, link.timezone, link.userId, today]
-    );
-    const channel = saved.rows[0];
+    const channel = await this.saveChat('telegram', link, chatId, chatName);
 
     const weekly = (await this.cadenceFor(link.projectId)) === 'weekly';
     const when = `${weekly ? 'every Monday' : 'every day'} at ${String(channel.sendHour).padStart(2, '0')}:00 (${escapeHtml(channel.timezone)})`;
@@ -552,6 +570,125 @@ export class BriefsService {
     );
     // A first brief right away, so the person sees what they signed up for.
     await this.sendBrief(channel, { force: true });
+  }
+
+  /** Connects a Telegram or WhatsApp chat to the project its code was made for, or turns it back on. */
+  private async saveChat(
+    kind: 'telegram' | 'whatsapp',
+    link: { projectId: string; userId: string; timezone: string },
+    chatId: string,
+    chatName: string | null
+  ): Promise<BriefChannel> {
+    const today = localDateAndHour(new Date(), link.timezone).date;
+    const saved = await this.database.query<BriefChannel>(
+      `INSERT INTO brief_channels (id, project_id, chat_id, chat_name, send_hour, timezone, created_by_user_id, last_sent_on, kind)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9)
+       ON CONFLICT (project_id, kind, chat_id)
+       DO UPDATE SET enabled = true, chat_name = EXCLUDED.chat_name, last_error = NULL, opted_out_at = NULL, updated_at = now()
+       RETURNING ${CHANNEL_COLUMNS}`,
+      [`brc_${randomUUID().replace(/-/g, '')}`, link.projectId, chatId, chatName, DEFAULT_SEND_HOUR, link.timezone, link.userId, today, kind]
+    );
+    return saved.rows[0];
+  }
+
+  private readonly whatsappSeen = new Set<string>();
+  private readonly whatsappReplies = new Map<string, number[]>();
+
+  /** Handles what Meta posted to the webhook. Never throws: Meta re-sends the whole batch on errors. */
+  async handleWhatsAppWebhook(payload: unknown): Promise<void> {
+    const { messages, failures } = readWhatsAppWebhook(payload, this.whatsapp.phoneNumberId);
+    for (const message of messages) {
+      // Meta can deliver a message twice; a second "connect" would wrongly say the link was used.
+      if (this.whatsappSeen.has(message.id)) continue;
+      if (this.whatsappSeen.size >= WHATSAPP_MAX_TRACKED) this.whatsappSeen.clear();
+      this.whatsappSeen.add(message.id);
+      try {
+        await this.handleWhatsAppMessage(message);
+      } catch (error) {
+        this.logger.error(`WhatsApp message failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
+    }
+    for (const failure of failures) {
+      this.logger.warn(`WhatsApp could not deliver a message: ${failure.code}`);
+      // Accepted at first, then undeliverable: this person can't be reached, so stop paying to try.
+      if (failure.code !== WHATSAPP_UNDELIVERABLE) continue;
+      await this.database
+        .query(
+          `UPDATE brief_channels SET enabled = false, last_error = $2, updated_at = now() WHERE kind = 'whatsapp' AND chat_id = ANY($1::text[]) AND enabled`,
+          [failure.addresses, 'WhatsApp could not deliver to this number.']
+        )
+        .catch((error) => this.logger.error(`Could not record a WhatsApp failure: ${error instanceof Error ? error.message : 'unknown error'}`));
+    }
+  }
+
+  private async handleWhatsAppMessage(message: WhatsAppInbound): Promise<void> {
+    const connect = /^connect\s+([\w-]{10,100})$/i.exec(message.text);
+    if (connect) return this.connectWhatsApp(message, connect[1]);
+
+    const word = message.text.toLowerCase().replace(/[^a-z]/g, '');
+    if (word === 'stop' || word === 'unsubscribe') {
+      const stopped = await this.database.query(
+        `UPDATE brief_channels SET enabled = false, opted_out_at = now(), last_error = $2, updated_at = now()
+         WHERE kind = 'whatsapp' AND chat_id = ANY($1::text[])`,
+        [message.addresses, OPTED_OUT]
+      );
+      return this.replyOnWhatsApp(
+        message,
+        stopped.rowCount ? 'Stopped. TraceIQ will not send you alerts or briefs. Reply START to turn them back on.' : 'This chat is not connected to TraceIQ, so nothing is being sent.'
+      );
+    }
+    if (word === 'start') {
+      // Only chats stopped with STOP. One that was only ever paused in the dashboard stays paused.
+      const started = await this.database.query(
+        `UPDATE brief_channels SET enabled = true, opted_out_at = NULL, last_error = NULL, updated_at = now()
+         WHERE kind = 'whatsapp' AND chat_id = ANY($1::text[]) AND opted_out_at IS NOT NULL`,
+        [message.addresses]
+      );
+      if (started.rowCount) return this.replyOnWhatsApp(message, 'Alerts and briefs are back on. Reply STOP any time to end them.');
+    }
+    return this.replyOnWhatsApp(
+      message,
+      `This number sends TraceIQ alerts and briefs. To connect a project, open ${dashboardUrl()}/dashboard/alerts?tab=brief and choose Connect WhatsApp. Reply STOP to end messages.`
+    );
+  }
+
+  private async connectWhatsApp(message: WhatsAppInbound, code: string): Promise<void> {
+    const link = await this.redeemStoredCode(code, 'whatsapp');
+    if (!link) {
+      return this.replyOnWhatsApp(
+        message,
+        'That link has expired or was already used. In TraceIQ, open Alerts → Daily brief and connect WhatsApp again.'
+      );
+    }
+    const project = await this.database.query<{ name: string }>(`SELECT name FROM projects WHERE id = $1`, [link.projectId]);
+    const channel = await this.saveChat('whatsapp', link, message.address, whatsAppChatName(message));
+    const weekly = (await this.cadenceFor(link.projectId)) === 'weekly';
+    const when = `${weekly ? 'every Monday' : 'every day'} at ${String(channel.sendHour).padStart(2, '0')}:00 (${channel.timezone})`;
+    await this.replyOnWhatsApp(
+      message,
+      `Connected to ${project.rows[0]?.name ?? 'your project'}. You'll get a short brief here ${when}, and any alert you point at this chat. Change the time in TraceIQ → Alerts → Daily brief. Reply STOP to end messages.`
+    );
+    // Writing the first brief takes a while, and Meta re-sends a webhook that isn't answered quickly.
+    const task: Promise<void> = this.sendFirstWhatsAppBrief(channel).finally(() => this.askTasks.delete(task));
+    this.askTasks.add(task);
+  }
+
+  private async sendFirstWhatsAppBrief(channel: BriefChannel): Promise<void> {
+    try {
+      const result = await this.sendBrief(channel, { force: true });
+      if (result !== 'quiet' && !result.ok && channel.lastSentOn) await this.recordFailure(channel, channel.lastSentOn, result);
+    } catch (error) {
+      this.logger.warn(`First WhatsApp brief failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+  }
+
+  private async replyOnWhatsApp(message: WhatsAppInbound, text: string): Promise<void> {
+    const now = Date.now();
+    const recent = (this.whatsappReplies.get(message.address) ?? []).filter((at) => now - at < 60 * 60_000);
+    if (recent.length >= WHATSAPP_REPLIES_PER_HOUR) return;
+    if (this.whatsappReplies.size >= WHATSAPP_MAX_TRACKED) this.whatsappReplies.clear();
+    this.whatsappReplies.set(message.address, [...recent, now]);
+    await this.whatsapp.sendText(message.address, text);
   }
 
   private readonly lastOnDemand = new Map<string, number>();
@@ -762,6 +899,7 @@ export class BriefsService {
       upgradeUrl: planCadence === 'weekly' ? `${dashboardUrl()}/dashboard/settings/billing` : undefined
     };
 
+    if (channel.kind === 'whatsapp') return this.whatsappSender.sendBrief(channel.projectId, channel.chatId, input);
     if (channel.kind !== 'telegram') {
       const stored = await this.database.query<{ webhookUrl: string | null }>(
         `SELECT webhook_url AS "webhookUrl" FROM brief_channels WHERE id = $1`,
@@ -796,6 +934,11 @@ export class BriefsService {
         reason
       ]);
       this.logger.warn(`Disabled brief channel ${channel.id}: ${reason}`);
+      return;
+    }
+    if (result.final) {
+      // Nothing changes within the day, so keep today's claim instead of retrying every minute.
+      await this.database.query(`UPDATE brief_channels SET last_error = $2, updated_at = now() WHERE id = $1`, [channel.id, reason]);
       return;
     }
     // Temporary trouble: give today back so the next minute tries again.

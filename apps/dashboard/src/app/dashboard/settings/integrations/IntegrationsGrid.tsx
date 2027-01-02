@@ -6,7 +6,7 @@ import { readActiveProjectIdFromDocument } from '@/lib/active-project';
 import type { LinearStatusResponse } from '@/lib/linear';
 import type { GitHubStatusResponse } from '@/lib/github-integration';
 import { GitHubIcon, LinearIcon } from '@/components/ProviderIcons';
-import { DiscordLogo, SlackLogo, TelegramLogo } from '@/components/BrandLogos';
+import { DiscordLogo, SlackLogo, TelegramLogo, WhatsAppLogo } from '@/components/BrandLogos';
 import { Skeleton } from '@/components/Skeleton';
 import { BriefChannelCard, takeInstallReturn, useBriefChannels } from '../../alerts/brief-channels';
 import { briefTile, githubTile, linearTile, returningIntegration, type IntegrationKey, type TileState } from '@/lib/integration-tiles';
@@ -42,10 +42,15 @@ const TILES: Record<IntegrationKey, { name: string; icon: ReactNode; description
     name: 'Telegram',
     icon: <TelegramLogo size={20} />,
     description: 'Get the daily brief in a Telegram chat, and ask the bot questions.'
+  },
+  whatsapp: {
+    name: 'WhatsApp',
+    icon: <WhatsAppLogo size={20} />,
+    description: 'Get alerts and the daily brief in a WhatsApp chat.'
   }
 };
 
-const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'discord', 'telegram'];
+const ORDER: IntegrationKey[] = ['github', 'linear', 'slack', 'discord', 'telegram', 'whatsapp'];
 
 /** Settings → Integrations: one card per tool; Connect or Manage opens its full settings in a dialog. */
 export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: string }) {
@@ -113,6 +118,11 @@ export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: str
       ? briefTile('telegram', briefs.status.telegram.configured, briefs.status.channels.filter((c) => c.kind === 'telegram').length)
       : briefs.message
         ? 'error'
+        : null,
+    whatsapp: briefs.status
+      ? briefTile('whatsapp', briefs.status.whatsapp?.configured ?? false, briefs.status.channels.filter((c) => c.kind === 'whatsapp').length)
+      : briefs.message
+        ? 'error'
         : null
   };
 
@@ -127,7 +137,7 @@ export function IntegrationsGrid({ projectId: projectIdProp }: { projectId?: str
       <IntegrationDialog open={open !== null} title={open ? `${TILES[open].name} settings` : ''} onClose={close}>
         {open === 'github' ? <GitHubIntegrationCard projectId={projectId} /> : null}
         {open === 'linear' ? <LinearIntegrationCard projectId={projectId} /> : null}
-        {open === 'slack' || open === 'discord' || open === 'telegram' ? (
+        {open === 'slack' || open === 'discord' || open === 'telegram' || open === 'whatsapp' ? (
           <div className="grid gap-3">
             <BriefChannelCard kind={open} briefs={briefs} />
             <p className="text-xs text-neutral-500 dark:text-slate-400">

@@ -9,6 +9,7 @@ describe('delivery labels', () => {
     expect(deliveryLabel({ channel: 'slack', recipient: '#alerts (Nuwell)' })).toBe('Slack · #alerts (Nuwell)');
     expect(deliveryLabel({ channel: 'telegram', recipient: 'Emmanuel' })).toBe('Telegram · Emmanuel');
     expect(deliveryLabel({ channel: 'discord', recipient: 'TraceIQ (channel …4321)' })).toBe('Discord · TraceIQ (channel …4321)');
+    expect(deliveryLabel({ channel: 'whatsapp', recipient: 'Emmanuel (…5678)' })).toBe('WhatsApp · Emmanuel (…5678)');
     expect(deliveryLabel({ channel: 'chat', recipient: 'Removed channel' })).toBe('Removed channel');
     expect(deliveryLabel({ channel: 'slack', recipient: null })).toBe('Slack');
     expect(deliveryLabel({ channel: 'telegram', recipient: null })).toBe('Telegram');
@@ -33,7 +34,7 @@ describe('alert form', () => {
 
   it('sends the chosen chats with the alert', () => {
     expect(modal).toContain('chatChannelIds: selectedChatIds');
-    expect(modal).toContain('Telegram, Slack and Discord');
+    expect(modal).toContain('Telegram, WhatsApp, Slack and Discord');
   });
 
   it('lets an alert use only a connected chat, as the API does', () => {

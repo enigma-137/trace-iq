@@ -278,7 +278,7 @@ in), as with the CLI's browser sign-in. The `setup-traceiq` prompt runs the whol
 
 ## Chat channels
 
-The Telegram chats, and Slack and Discord channels, that alerts and the daily brief go to.
+The Telegram and WhatsApp chats, and Slack and Discord channels, that alerts and the daily brief go to.
 
 - `list_chat_channels`: what is connected, whether it is on, and when its brief is sent
 - `connect_chat_channel`: a one-time link for you to open and approve; it expires in 15 minutes
