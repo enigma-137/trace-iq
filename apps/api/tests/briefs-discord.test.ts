@@ -202,6 +202,8 @@ describe('BriefsService with Discord', () => {
         telegram as never,
         slack as never,
         discord as never,
+        { isConfigured: false } as never,
+        {} as never,
         entitlements as never
       )
     };

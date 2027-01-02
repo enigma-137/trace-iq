@@ -52,10 +52,11 @@ export function DailyBriefPanel({ projectId }: { projectId?: string }) {
           </Notice>
         ) : null}
 
-        {!status.telegram.configured && !status.slack.configured && !status.discord?.configured ? (
-          <Notice tone="info">None of Telegram, Slack or Discord is set up on this TraceIQ server yet, so briefs cannot be sent.</Notice>
+        {!status.telegram.configured && !status.whatsapp?.configured && !status.slack.configured && !status.discord?.configured ? (
+          <Notice tone="info">None of Telegram, WhatsApp, Slack or Discord is set up on this TraceIQ server yet, so briefs cannot be sent.</Notice>
         ) : null}
         <BriefChannelCard kind="telegram" briefs={briefs} />
+        <BriefChannelCard kind="whatsapp" briefs={briefs} />
         <BriefChannelCard kind="slack" briefs={briefs} />
         <BriefChannelCard kind="discord" briefs={briefs} />
 

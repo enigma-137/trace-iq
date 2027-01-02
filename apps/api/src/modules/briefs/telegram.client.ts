@@ -6,6 +6,8 @@ export interface TelegramSendResult {
   description?: string;
   // The chat can never receive messages again (bot blocked, kicked, or chat gone).
   permanent: boolean;
+  /** Trying again in a minute cannot help, so a scheduled brief waits for its next day. */
+  final?: boolean;
 }
 
 export interface TelegramButton {

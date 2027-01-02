@@ -51,6 +51,7 @@ describe('ChatNotifier', () => {
   const telegram = { isConfigured: true, sendMessage: vi.fn() };
   const slack = { isConfigured: true, sendMessage: vi.fn() };
   const discord = { isConfigured: true, sendMessage: vi.fn() };
+  const whatsapp = { sendAlert: vi.fn() };
 
   beforeEach(() => {
     telegram.isConfigured = true;
@@ -68,7 +69,7 @@ describe('ChatNotifier', () => {
       if (/SELECT id, kind, COALESCE/.test(text)) return rows(channels);
       return (onOther?.(text) as ReturnType<typeof affected>) ?? affected(1);
     });
-    return { db, notifier: new ChatNotifier(db as never, telegram as never, slack as never, discord as never) };
+    return { db, notifier: new ChatNotifier(db as never, telegram as never, slack as never, discord as never, whatsapp as never) };
   }
 
   it('lists a project’s chats for the alert form without ever selecting a webhook URL', async () => {
@@ -115,6 +116,19 @@ describe('ChatNotifier', () => {
     const { db, notifier: chat } = notifier([discordRow]);
     await chat.send('proj_1', ['brc_d'], alert);
     expect(db.queryCalls(/UPDATE brief_channels SET enabled = false/)[0].values).toEqual(['brc_d', 'Unknown Webhook']);
+  });
+
+  it('sends WhatsApp alerts through the metered sender, and switches off a number that can’t be reached', async () => {
+    const row = { id: 'brc_w', kind: 'whatsapp', chatId: 'NG.123', chatName: null, webhookUrl: null, enabled: true };
+    whatsapp.sendAlert.mockResolvedValueOnce({ ok: true, status: 200, permanent: false });
+    const [sent] = await notifier([row]).notifier.send('proj_1', ['brc_w'], alert);
+    expect(whatsapp.sendAlert).toHaveBeenCalledWith('proj_1', 'NG.123', alert);
+    expect(sent).toEqual({ channelId: 'brc_w', kind: 'whatsapp', name: 'WhatsApp chat', status: 'sent', error: null });
+
+    whatsapp.sendAlert.mockResolvedValueOnce({ ok: false, status: 400, description: 'unreachable', permanent: true });
+    const { db, notifier: chat } = notifier([row]);
+    await chat.send('proj_1', ['brc_w'], alert);
+    expect(db.queryCalls(/UPDATE brief_channels SET enabled = false/)).toHaveLength(1);
   });
 
   it('only loads channels from the alert’s own project', async () => {
@@ -174,7 +188,7 @@ describe('ChatNotifier', () => {
     expect(crashed).toMatchObject({ status: 'failed', error: 'socket hang up' });
 
     const brokenDb = { query: vi.fn().mockRejectedValue(new Error('db down')) };
-    const down = new ChatNotifier(brokenDb as never, telegram as never, slack as never, discord as never);
+    const down = new ChatNotifier(brokenDb as never, telegram as never, slack as never, discord as never, whatsapp as never);
     const results = await down.send('proj_1', ['brc_t', 'brc_s'], alert);
     expect(results.map((result) => result.status)).toEqual(['failed', 'failed']);
   });

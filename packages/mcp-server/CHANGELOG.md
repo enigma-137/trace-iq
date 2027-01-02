@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `connect_chat_channel` can connect a WhatsApp chat (`service: "whatsapp"`) on servers that have WhatsApp set up.
+
 ## 0.14.0
 
 - Chat channels from your assistant:

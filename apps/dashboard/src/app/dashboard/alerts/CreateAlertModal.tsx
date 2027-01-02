@@ -23,11 +23,11 @@ export interface AlertFormData {
   webhookUrl?: string;
   emailRecipients: string[];
   notificationGroupIds: string[];
-  /** Telegram chats, Slack and Discord channels connected for the daily brief. */
+  /** Telegram and WhatsApp chats, and Slack and Discord channels, connected for the daily brief. */
   chatChannelIds: string[];
 }
 
-/** A Telegram chat, or Slack or Discord channel, the project connected under Alerts → Daily brief. */
+/** A Telegram or WhatsApp chat, or Slack or Discord channel, the project connected under Alerts → Daily brief. */
 export interface ChatChannelOption {
   id: string;
   kind: ChatKind;
@@ -160,7 +160,7 @@ export function CreateAlertModal({
 
     const webhook = webhookUrl.trim();
     if (!webhook && emailRecipients.length === 0 && selectedGroupIds.length === 0 && selectedChatIds.length === 0) {
-      return setValidationError('Please specify at least one notification destination (email, webhook, group, or a connected Telegram, Slack or Discord channel).');
+      return setValidationError('Please specify at least one notification destination (email, webhook, group, or a connected Telegram, WhatsApp, Slack or Discord chat).');
     }
 
     const destinations = {
@@ -477,7 +477,7 @@ export function CreateAlertModal({
 
           <div className="space-y-1.5 pt-1">
             <span className="block text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-slate-400">
-              Telegram, Slack and Discord
+              Telegram, WhatsApp, Slack and Discord
             </span>
             {chatChannels.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -502,7 +502,7 @@ export function CreateAlertModal({
               <p className="text-xs text-neutral-500 dark:text-slate-400">
                 No chats connected yet.{' '}
                 <a className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400" href="/dashboard/alerts?tab=brief">
-                  Connect Telegram, Slack or Discord
+                  Connect Telegram, WhatsApp, Slack or Discord
                 </a>{' '}
                 under Daily brief, then pick it here.
               </p>

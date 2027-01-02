@@ -4,6 +4,7 @@ export function deliveryLabel(delivery: { channel: string; recipient: string | n
   if (delivery.channel === 'slack') return delivery.recipient ? `Slack · ${delivery.recipient}` : 'Slack';
   if (delivery.channel === 'telegram') return delivery.recipient ? `Telegram · ${delivery.recipient}` : 'Telegram';
   if (delivery.channel === 'discord') return delivery.recipient ? `Discord · ${delivery.recipient}` : 'Discord';
+  if (delivery.channel === 'whatsapp') return delivery.recipient ? `WhatsApp · ${delivery.recipient}` : 'WhatsApp';
   // A chat that was disconnected before the alert fired, so its service is unknown.
   if (delivery.channel === 'chat') return delivery.recipient ?? 'Chat';
   return delivery.recipient ?? 'Email';
